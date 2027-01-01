@@ -1,0 +1,35 @@
+=== RUN   TestRepro_ToStateNilBlockedWithoutAllowDestructive
+    g1_1_repro_test.go:35: expected error when ToState is nil, got nil
+--- FAIL: TestRepro_ToStateNilBlockedWithoutAllowDestructive (0.00s)
+=== RUN   TestRepro_CompareDetectsColumnDropAndModify
+    g1_1_repro_test.go:70: expected changes for dropped column 'bio' and modified column 'id', got 0
+--- FAIL: TestRepro_CompareDetectsColumnDropAndModify (0.00s)
+=== RUN   TestRepro_DestructiveChangeBlocked
+    g1_1_repro_test.go:94: expected destructive change error when AllowDestructive=false, got nil
+--- FAIL: TestRepro_DestructiveChangeBlocked (0.00s)
+FAIL
+FAIL	stratum/pkg/diff	0.005s
+=== RUN   TestRepro_PlanHashRejectsInvalidUTF8
+    g1_1_repro_test.go:41: hash collision on invalid UTF-8: sha256:0ea3c25379389e9071e938f8dca3755ece943724903dd6bed971ad997f177a9a == sha256:0ea3c25379389e9071e938f8dca3755ece943724903dd6bed971ad997f177a9a
+--- FAIL: TestRepro_PlanHashRejectsInvalidUTF8 (0.00s)
+=== RUN   TestRepro_ApprovalHardening
+    g1_1_repro_test.go:57: expected error for ttl <= 0, got nil
+--- FAIL: TestRepro_ApprovalHardening (0.00s)
+FAIL
+FAIL	stratum/pkg/plan	0.005s
+=== RUN   TestRepro_ExitCodesMatchSpec
+    g1_1_repro_test.go:13: ErrLintFailed exit code = 3, want 2
+--- FAIL: TestRepro_ExitCodesMatchSpec (0.00s)
+=== RUN   TestRepro_UnknownFlagAndMissingConfigFail
+    g1_1_repro_test.go:24: expected non-zero exit code for --unknown-flag, got 0
+--- FAIL: TestRepro_UnknownFlagAndMissingConfigFail (0.00s)
+FAIL
+FAIL	stratum/pkg/cli	0.003s
+=== RUN   TestRepro_ValidateCLIFlagsCoversAllDSNFlagsAndUserinfo
+    g1_1_repro_test.go:18: expected error for args [--dev-url postgres://user:s3cr3t@localhost:5432/db], got nil
+    g1_1_repro_test.go:18: expected error for args [--to libsql://example.turso.io?authToken=abc], got nil
+    g1_1_repro_test.go:18: expected error for args [--url=postgres://admin:hunter2@localhost:5432/db], got nil
+--- FAIL: TestRepro_ValidateCLIFlagsCoversAllDSNFlagsAndUserinfo (0.00s)
+FAIL
+FAIL	stratum/pkg/secret	0.002s
+FAIL

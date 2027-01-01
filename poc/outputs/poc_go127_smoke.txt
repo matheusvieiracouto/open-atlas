@@ -1,0 +1,38 @@
+# Command: go test -v -count=1 -run 'TestPOC0[1245]' ./...
+# Go: go version go1.27.5 linux/amd64
+=== RUN   TestPOC01_RebuildComplexAndExpectedVerification
+    poc01_02_test.go:35: SQLite version (modernc.org/sqlite): 3.54.1
+    poc01_02_test.go:101: Lossy conversion check (with 'abc' row): lossyRows=1 (MUST BLOCK rebuild)
+    poc01_02_test.go:130: Pre-BEGIN PRAGMAs: foreign_keys=0 (orig=1), legacy_alter_table=0
+    poc01_02_test.go:187: Expected-result verification: srcCount=2 dstCount=2 mismatchCount=0
+    poc01_02_test.go:264: Post-COMMIT: ordersCount=2 viewRows=2 ftsAfter=1 aliceLabel="Alice:100"
+    poc01_02_test.go:265: orders DDL (legacy_alter_table=0): CREATE TABLE orders (
+            id INTEGER PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            amount INTEGER NOT NULL
+        )
+    poc01_02_test.go:266: users DDL (self-FK preserved): CREATE TABLE "users" (
+            id INTEGER PRIMARY KEY,
+            parent_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            score INTEGER NOT NULL,
+            tier TEXT NOT NULL DEFAULT 'standard',
+            label TEXT GENERATED ALWAYS AS (name || ':' || CAST(score AS TEXT)) VIRTUAL
+        )
+--- PASS: TestPOC01_RebuildComplexAndExpectedVerification (0.01s)
+=== RUN   TestPOC02_ForeignKeysReadbackProof
+    poc01_02_test.go:294: Initial PRAGMA foreign_keys = 1
+    poc01_02_test.go:308: After PRAGMA foreign_keys = OFF INSIDE tx: readback = 1 (SILENT NO-OP!)
+    poc01_02_test.go:321: After PRAGMA foreign_keys = OFF OUTSIDE tx: readback = 0 (SAFE TO PROCEED)
+--- PASS: TestPOC02_ForeignKeysReadbackProof (0.00s)
+=== RUN   TestPOC04_ContextCancelDuringLockWait
+    poc04_05_06_test.go:51: Context cancel during lock wait (busy_timeout=10s, ctx=250ms): elapsed=250.677109ms err=context deadline exceeded
+    poc04_05_06_test.go:62: Cleanup with context.WithoutCancel succeeded cleanly after canceled parent ctx
+--- PASS: TestPOC04_ContextCancelDuringLockWait (0.25s)
+=== RUN   TestPOC05_AuthorizerBlockAttachVsVacuumInto
+    poc04_05_06_test.go:111: ATTACH on Conn1 (with authorizer): err=authorization denied: not authorized (23)
+    poc04_05_06_test.go:118: VACUUM INTO on Conn1 (with authorizer): err=authorization denied (23) (actions=[DENY AuthAttach(arg1="") DENY AuthAttach(arg1="/tmp/TestPOC05_AuthorizerBlockAttachVsVacuumInto1787386914/001/bak.db")])
+    poc04_05_06_test.go:128: VACUUM INTO on Conn2 (without authorizer): err=<nil>
+--- PASS: TestPOC05_AuthorizerBlockAttachVsVacuumInto (0.00s)
+PASS
+ok  	stratum-poc/sqlite	0.262s

@@ -1,0 +1,63 @@
+gate: G4b-G11
+title: "Épicos de G4b a G11 (SQLite Completo, PostgreSQL 15-19, Paridade Restante e Provedores de Borda)"
+tasks:
+  - id: EPIC-G4b-01
+    title: "G4b: migrate down (prioridade 1), checkpoint, rebase, edit, rm, regras customizadas de lint e schema apply/fmt/clean/test"
+    pr_size: XL
+    reqs: [REQ-LNT-004]
+    tests: [TestLint_CustomRules_G4b]
+    evidence: docs/03-roadmap.md
+  - id: EPIC-G5-01
+    title: "G5: Provedor PostgreSQL 15-19 (pgx/v5 + wasilibs/go-pgquery lazy), DevDB Guard cluster/PgBouncer, docker:// opcional"
+    pr_size: XL
+    reqs: [REQ-CFG-006, REQ-DEV-004, REQ-PG-001, REQ-PG-002]
+    tests: [TestDevGuard_PGBouncerTransactionPoolingBlocked, TestPOC10_PGQueryWASMBenchAndTxDetection]
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: EPIC-G5-02
+    title: "G5: Lint PG de lock/concorrência/transação (PG101-PG106) e statement_timeout seguro em CONCURRENTLY"
+    pr_size: L
+    reqs: [REQ-LNT-003, REQ-EXE-005, REQ-PG-003]
+    tests: [TestLint_PostgresLockConcurrentTxRules_G5, TestExecutor_PGConcurrentIndexTimeoutAndInvalidRecovery]
+    evidence: docs/specs/lint-e-checagens.md
+  - id: EPIC-G6-01
+    title: "G6: PostgreSQL avançado (views/matviews, triggers, functions, enums/ADD VALUE split, sequences, extensions, partitions, RLS, PG 18 e PG 19)"
+    pr_size: XL
+    reqs: [REQ-EXE-006, REQ-PG-004]
+    tests: [TestExecutor_PGAddValueSplitWarningAndResume]
+    evidence: docs/providers/postgres.md
+  - id: EPIC-G6-02
+    title: "G6: Roles PostgreSQL com gerador local SCRAM-SHA-256 (RFC 5803) e suporte PG 18 use_scram_passthrough"
+    pr_size: M
+    reqs: [REQ-SEC-004, REQ-PG-005]
+    tests: [TestSecret_SCRAMSHA256VerifierValidInPG15And19]
+    evidence: docs/specs/segredos.md
+  - id: EPIC-G7-01
+    title: "G7: PostgreSQL usável em produção (lint/drift/test/down, recuperação índice inválido e queda no COMMIT, alternância Atlas CE <-> Stratum)"
+    pr_size: L
+    reqs: [REQ-EXE-007]
+    tests: [TestExecutor_CrashDuringCommitReconciliation, TestExecutor_PGConcurrentIndexTimeoutAndInvalidRecovery]
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: EPIC-G8-01
+    title: "G8: Paridade restante de CLI/HCL (schema plan, migrate import/set, templates avançados) fechando 100% da matriz núcleo"
+    pr_size: L
+    reqs: [REQ-CLI-002]
+    tests: [TestCLI_FullMatrixParity_G8]
+    evidence: docs/compat/REPORT.md
+  - id: EPIC-G9-01
+    title: "G9: Provedor libSQL / Turso Cloud (libsql://) com transporte puro Go Hrana HTTP/WS, lease lock e PITR"
+    pr_size: L
+    reqs: [REQ-LIB-001, REQ-LIB-002, REQ-LIB-003, REQ-LIB-004, REQ-LIB-005]
+    tests: [TestLibSQL_HranaTransportAndLeaseLock_G9]
+    evidence: docs/providers/libsql.md
+  - id: EPIC-G10-01
+    title: "G10: Provedor Cloudflare D1 (d1://) com batch atômico, bloqueio FK CASCADE, limites, Time Travel, _cf_KV e --export-wrangler"
+    pr_size: L
+    reqs: [REQ-D1-001, REQ-D1-002, REQ-D1-003, REQ-D1-004]
+    tests: [TestD1_BlocksRebuildWithForeignKeyCascade]
+    evidence: docs/providers/d1.md
+  - id: EPIC-G11-01
+    title: "G11: Provedor Turso Database Rust (turso://) separado de libSQL, tursogo-serverless/purego e Turso Sync CDC"
+    pr_size: L
+    reqs: [REQ-TRS-001, REQ-TRS-002, REQ-TRS-003, REQ-TRS-004, REQ-TRS-005]
+    tests: [TestTursoDB_DistinctProviderAndSyncCDC_G11]
+    evidence: docs/providers/turso.md

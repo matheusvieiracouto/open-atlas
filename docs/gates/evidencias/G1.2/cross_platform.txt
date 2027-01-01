@@ -1,0 +1,8 @@
+=== GOOS=windows GOARCH=amd64 go vet ./... ===
+EXIT_WIN_VET=0
+=== GOOS=darwin GOARCH=arm64 go vet ./... ===
+EXIT_DARWIN_VET=0
+=== GOOS=windows GOARCH=amd64 go build ./... ===
+EXIT_WIN_BUILD=0
+=== GOOS=darwin GOARCH=arm64 go build ./... ===
+EXIT_DARWIN_BUILD=0

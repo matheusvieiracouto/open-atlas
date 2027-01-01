@@ -1,0 +1,39 @@
+gate: G3
+title: "Gate 3 — Migração Segura SQLite + Views/Triggers + Lint Crítico"
+tasks:
+  - id: TASK-G3-01
+    title: "Implementar diretório de migrações, migrate hash/validate/new e atlas.sum em bytes brutos + diagnóstico CRLF + .gitattributes"
+    pr_size: M
+    reqs: [REQ-MIG-001, REQ-MIG-002]
+    tests: [TestMigrate_AtlasSumByteIdentical_LF_CRLF, TestMigrate_CRLFErrorMessageExplainsLineEndings]
+    evidence: poc/outputs/poc09_atlas_sum.txt
+  - id: TASK-G3-02
+    title: "Detectar e bloquear BEGIN/COMMIT/ROLLBACK/SAVEPOINT em arquivos .sql mesmo sem lint + -- atlas:nolint (MIG-12)"
+    pr_size: M
+    reqs: [REQ-MIG-003, REQ-MIG-005]
+    tests: [TestMigrate_BlocksManualTxStatementsWithoutLint, TestMigrate_AtlasNolintDirective]
+    evidence: docs/specs/migrations.md
+  - id: TASK-G3-03
+    title: "Implementar HCL-12 (views), HCL-14 (triggers), FTS5, exclusão de shadow tables e rebuild 12 passos com PRAGMA foreign_keys readback == 0 e verificação do resultado esperado"
+    pr_size: L
+    reqs: [REQ-HCL-002, REQ-DIF-004, REQ-SQL-002, REQ-SQL-003, REQ-SQL-004]
+    tests: [TestSchemaHCL_ViewsAndTriggers_G3, TestDiff_ExcludesInternalAndShadowTables, TestPOC01_RebuildComplexAndExpectedVerification, TestPOC02_ForeignKeysReadbackProof]
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: TASK-G3-04
+    title: "Implementar backup SQLite (Conn1 BEGIN IMMEDIATE + Conn2 VACUUM INTO ?), espaço >= 3.5x e authorizer AuthAttach somente em Conn1"
+    pr_size: M
+    reqs: [REQ-BAK-001, REQ-BAK-002, REQ-SQL-001, REQ-SQL-005]
+    tests: [TestBackup_SQLiteUnderLockWALAndDelete, TestBackup_DiskSpacePreflightBlocksWhenLow, TestPOC05_AuthorizerBlockAttachVsVacuumInto]
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: TASK-G3-05
+    title: "Implementar migrate diff/apply SQLite com AtomicTx (DDL + atlas_schema_revisions no mesmo COMMIT) e abortar se estado mudar após plan"
+    pr_size: L
+    reqs: [REQ-EXE-001, REQ-EXE-002, REQ-PLN-003]
+    tests: [TestExecutor_AtomicTxCommitAndRollback, TestPlan_AbortOnStateChangeBeforeApply]
+    evidence: docs/specs/executor-recuperacao.md
+  - id: TASK-G3-06
+    title: "Implementar lint destrutivo e de dependência de dados (DS101-104, DD101-103) + bloco lint em atlas.hcl (CFG-15)"
+    pr_size: M
+    reqs: [REQ-CFG-004, REQ-LNT-001, REQ-LNT-005]
+    tests: [TestLint_DestructiveAndDataDependent_G3]
+    evidence: docs/specs/lint-e-checagens.md

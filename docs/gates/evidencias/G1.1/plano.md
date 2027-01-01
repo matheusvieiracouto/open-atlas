@@ -1,0 +1,21 @@
+# Plano Consolidado — Gate G1.1 (a partir do commit `66f905d`)
+
+Consolidação dos relatórios dos subagentes P (Desempenho), Q (Qualidade, Segurança e Contratos) e T (Testes e Compatibilidade), respeitando a prioridade: **nunca perder dados > correção > compatibilidade > desempenho > conveniência**.
+
+## Reprodução Própria / Confirmação
+Todos os achados de perda de dados confirmados nos worktrees foram validados contra o código de `66f905d` e reproduzidos na Etapa 3 (passo 2: testes que falham no `66f905d` antes da correção).
+
+## Tabela de Decisões
+
+| Item(ns) | Achado consolidado | Decisão | Motivo | Ordem (Commit) |
+| --- | --- | --- | --- | --- |
+| 31–37 | Licença oficial Apache 2.0, `README`, `NOTICE`, `UPSTREAM`, `SECURITY`, `check_public.py`, limpeza de vazamentos de caminhos locais e referências de ambiente, script de exportação limpa sem `.git`, checagem de licenças de deps | **fazer agora** | Prontidão para repositório público e conformidade legal | 1 |
+| 1–30 (testes) | Testes que falham em `66f905d` para cada item de perda de dados, compatibilidade, plano, segredos, sessão e CLI | **fazer agora** | Método obrigatório (reproduzir antes de corrigir) | 2 |
+| 5, 6, 7, 17, 18, 19, 20, 21 | Contratos: separar `Locker.Acquire` da transação DDL no SQLite; `ProbeActiveLock` real ou `ErrLockUnsupported`; `DatabaseID` estável (`dev:ino` SQLite, `ClusterID` + `DatabaseID` PG); erros sentinela únicos; `OpenOptions` honradas ou erro; `:memory:` conexão compartilhada; `OpRestoreSetting` exige captura + releitura; eliminar `_` indevidos; `RWMutex` contra `DATA RACE` em `Close` | **fazer agora** | Bloqueadores de perda de dados e estabilidade de contratos antes do congelamento | 3 |
+| 1, 2, 3, 4, 8, 9, 52 | Bloco A: `Compare` não ignora mudanças (erro explícito); inspeção real (`table_xinfo`, `sqlite\_%`, PK ordenada, `WITHOUT ROWID`, `STRICT`, índices, FKs, views, triggers, FTS5 como `UnsupportedObject`; PG `pg_catalog` com `format_type` e todos os schemas); renderer bloqueia atributos não suportados; `ToState==nil` e `Destructive` sem `AllowDestructive` bloqueados; lógica de retomada DB-only em produção (`pkg/executor`) sem repetir DDL em `stratum:in_progress`; `quoteIdent` em tudo; POC 6 com hash binário exato | **fazer agora** | Perda de dados direta | 4 |
+| 10, 11, 12, 13 | Compatibilidade Atlas CE: `TypeBaseline=1, TypeExecute=2`; `partial_hashes` no formato `h1:` base64 acumulado; POC 9B `migrate apply` cruzado; qualificação de `revisions-schema` no PG | **fazer agora** | Compatibilidade real de troca Atlas CE ↔ Stratum | 4 |
+| 14, 15, 16, 22, 23 | `PlanHash` rejeita UTF-8 inválido; `ApprovalStore` (todos os campos no HMAC, encoding sem `|`, `Now()` seguro contra nil, `git rev-parse --show-toplevel` fail-closed, permissão `0600`, recusa arquivo corrompido, `ttl > 0`, escrita atômica + `O_CREATE|O_EXCL`); `ValidateCLIFlags` em todos os args + redação em erros; exit codes `2=lint, 3=drift`; flag desconhecida e `--config` inexistente falham | **fazer agora** | Segurança, integridade do plano e paridade CLI | 5 |
+| Bloco F | Suíte de conformidade endurecida + providers defeituosos de propósito que ela DEVE reprovar + testes de propriedades e fuzzing | **fazer agora** | Evitar falsos verdes | 6 |
+| 47, 48, 49, 50, 51 | Desempenho: `InspectRealm` em 1 query (PG `pg_catalog` e SQLite lote); `RecordStepApplied` O(1) por PK/`jsonb`; SQLite 3.54.1 `ALTER` nativo onde seguro; benchmarks de referência; foco SQLite > PG > Turso > D1 (remover MySQL/MariaDB do roadmap ativo) | **fazer agora** | Evidência medida pelos subagentes P e T | 7 |
+| 24–30, 38–46, 53–58 | Validadores (`validate_traceability.py`, `check_skip_allowlist.py` fonte única, `golangci-lint`/`gofmt` no CI), matriz com 21 flags faltantes, códigos de lint corrigidos (`MF101–MF104`, `BC101–102`, `CD101`, `LT101`, `PG102–105`), nível `documented`, `source` nas entradas, desmembrar 7 itens agrupados, `internal/docgen` (`go generate ./...`), `skills/stratum/SKILL.md`, `llms.txt`, exemplos `txtar`, guia/verificação G4a especificados | **fazer agora** | Rastreabilidade, independência documental e documentação gerada pelo código | 8 |
+| Parser HCL completo, `schema inspect`/`diff` CLI, `atlas { cloud {} }` AST check, `migrate apply` completo | Funcionalidades planejadas para G2+ | **gate futuro** | Não antecipar G2 | G2+ |

@@ -1,0 +1,61 @@
+================================================================
+# Suite: pg15 (port=15432, pgbouncer=yes)
+# Go: go version go1.27.5 linux/amd64
+# Postgres: postgres (PostgreSQL) 15.20 (Debian 15.20-0+deb12u1)
+# PgBouncer: PgBouncer 1.26.2
+# Date: 2026-12-29T13:55:45Z
+================================================================
+=== RUN   TestPOC07_DevDBGuardPostgres
+    poc07_08_test.go:74: Server: PostgreSQL 15.20 (Debian 15.20-0+deb12u1)
+    poc07_08_test.go:75:   TCP target:          user=postgres db=prod_db(oid=16384) sysid=7724724358051288587(ctrl=true) search_path="$user", public
+    poc07_08_test.go:76:   Alias/restricted:    user=restricted_role db=prod_db(oid=16384) sysid=""(ctrl=false err="ERROR: permission denied for function pg_control_system (SQLSTATE 42501)") search_path=alt
+    poc07_08_test.go:77:   Unix socket target:  user=postgres db=prod_db(oid=16384) sysid=7724724358051288587(ctrl=true) search_path="$user", public
+    poc07_08_test.go:78:   Same-cluster dev DB: user=postgres db=dev_db(oid=16385) sysid=7724724358051288587(ctrl=true) search_path="$user", public
+    poc07_08_test.go:84:   [Item 9 Fail-Closed] restricted_role cannot read system_identifier -> DB-scoped ops use active advisory lock; cluster-global objects (ROLE/TABLESPACE) MUST BLOCK!
+    poc07_08_test.go:107:   [Alias + restricted_role + no pg_control_system] pg_try_advisory_lock = false (expected false => SAME DB STILL BLOCKED!)
+    poc07_08_test.go:121:   [Unix socket] pg_try_advisory_lock = false (expected false => SAME DB BLOCKED!)
+    poc07_08_test.go:136:   [Same cluster, different DB] pg_try_advisory_lock = true; target.sysid=7724724358051288587 == dev.sysid=7724724358051288587 -> SAME CLUSTER BLOCKED FOR GLOBAL OBJECTS
+    poc07_08_test.go:150:   [PgBouncer 1.26.2 transaction pooling] pg_try_advisory_lock(same DB) = false (err=<nil>)
+    poc07_08_test.go:160:   [PgBouncer 1.26.2 session pooling] pg_try_advisory_lock(same DB) = false (err=<nil>, expected false => SAME DB BLOCKED!)
+--- PASS: TestPOC07_DevDBGuardPostgres (0.05s)
+=== RUN   TestPOC08_CrashDuringCommitAndInvalidConcurrentIndex
+    poc07_08_test.go:180: Server: PostgreSQL 15.20 (Debian 15.20-0+deb12u1)
+    poc07_08_test.go:192: Part A - CREATE UNIQUE INDEX CONCURRENTLY on duplicates err: ERROR: could not create unique index "idx_poc08_email" (SQLSTATE 23505)
+    poc07_08_test.go:206: Part A - Catalog check: idx_poc08_email indisvalid=false indisready=false
+    poc07_08_test.go:210: Part A - Safe recovery via DROP INDEX CONCURRENTLY succeeded
+    poc07_08_test.go:299: Part B - Client saw Commit error (dropped mid-COMMIT): unexpected EOF
+    poc07_08_test.go:307: Part B - Post-reconnect reconciliation: revCount=1 dataCount=1 (ATOMIC SAME-TX COMMIT PROVEN)
+    poc07_08_test.go:324: Part C - With statement_timeout='1ms', CREATE INDEX CONCURRENTLY err: ERROR: canceling statement due to statement timeout (SQLSTATE 57014)
+    poc07_08_test.go:339: Part C - With statement_timeout='0' (OpCaptureSetting/OpRestoreSetting), CREATE INDEX CONCURRENTLY succeeded (indisvalid=true)
+--- PASS: TestPOC08_CrashDuringCommitAndInvalidConcurrentIndex (0.54s)
+PASS
+ok  	stratum-poc/postgres	0.600s
+================================================================
+# Suite: pg19 (port=19432, pgbouncer=no)
+# Go: go version go1.27.5 linux/amd64
+# Postgres: postgres (PostgreSQL) 19.0 (Debian 19.0-2.pgdg12+1)
+# Date: 2026-12-29T13:55:58Z
+================================================================
+=== RUN   TestPOC07_DevDBGuardPostgres
+    poc07_08_test.go:74: Server: PostgreSQL 19.0 (Debian 19.0-2.pgdg12+1)
+    poc07_08_test.go:75:   TCP target:          user=postgres db=prod_db(oid=16384) sysid=7724724416029542695(ctrl=true) search_path="$user", public
+    poc07_08_test.go:76:   Alias/restricted:    user=restricted_role db=prod_db(oid=16384) sysid=""(ctrl=false err="ERROR: permission denied for function pg_control_system (SQLSTATE 42501)") search_path=alt
+    poc07_08_test.go:77:   Unix socket target:  user=postgres db=prod_db(oid=16384) sysid=7724724416029542695(ctrl=true) search_path="$user", public
+    poc07_08_test.go:78:   Same-cluster dev DB: user=postgres db=dev_db(oid=16385) sysid=7724724416029542695(ctrl=true) search_path="$user", public
+    poc07_08_test.go:84:   [Item 9 Fail-Closed] restricted_role cannot read system_identifier -> DB-scoped ops use active advisory lock; cluster-global objects (ROLE/TABLESPACE) MUST BLOCK!
+    poc07_08_test.go:107:   [Alias + restricted_role + no pg_control_system] pg_try_advisory_lock = false (expected false => SAME DB STILL BLOCKED!)
+    poc07_08_test.go:121:   [Unix socket] pg_try_advisory_lock = false (expected false => SAME DB BLOCKED!)
+    poc07_08_test.go:136:   [Same cluster, different DB] pg_try_advisory_lock = true; target.sysid=7724724416029542695 == dev.sysid=7724724416029542695 -> SAME CLUSTER BLOCKED FOR GLOBAL OBJECTS
+--- PASS: TestPOC07_DevDBGuardPostgres (0.04s)
+=== RUN   TestPOC08_CrashDuringCommitAndInvalidConcurrentIndex
+    poc07_08_test.go:180: Server: PostgreSQL 19.0 (Debian 19.0-2.pgdg12+1)
+    poc07_08_test.go:192: Part A - CREATE UNIQUE INDEX CONCURRENTLY on duplicates err: ERROR: could not create unique index "idx_poc08_email" (SQLSTATE 23505)
+    poc07_08_test.go:206: Part A - Catalog check: idx_poc08_email indisvalid=false indisready=false
+    poc07_08_test.go:210: Part A - Safe recovery via DROP INDEX CONCURRENTLY succeeded
+    poc07_08_test.go:299: Part B - Client saw Commit error (dropped mid-COMMIT): unexpected EOF
+    poc07_08_test.go:307: Part B - Post-reconnect reconciliation: revCount=1 dataCount=1 (ATOMIC SAME-TX COMMIT PROVEN)
+    poc07_08_test.go:324: Part C - With statement_timeout='1ms', CREATE INDEX CONCURRENTLY err: ERROR: canceling statement due to statement timeout (SQLSTATE 57014)
+    poc07_08_test.go:339: Part C - With statement_timeout='0' (OpCaptureSetting/OpRestoreSetting), CREATE INDEX CONCURRENTLY succeeded (indisvalid=true)
+--- PASS: TestPOC08_CrashDuringCommitAndInvalidConcurrentIndex (0.51s)
+PASS
+ok  	stratum-poc/postgres	0.557s

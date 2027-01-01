@@ -1,0 +1,109 @@
+# docs/gates/status.yaml — Estado verificável do G1.3 (base ae99c39)
+# Regras (AGENTS.md / G1.3 Item 8):
+# - estado: "feito" | "parcial" | "não feito"
+# - "feito" exige teste existente, citado na evidência, PASS e sem SKIP nessa evidência.
+# - Todo item G1.3 declara o_que_o_teste_prova e o_que_nao_prova.
+# - Validado por scripts/check_status.py (e no CI).
+
+gate: G1.3
+base_commit: "ae99c39"
+items:
+  - id: G1.3-1
+    estado: feito
+    arquivo: "pkg/diff/engine.go, pkg/aceite/aceite_test.go, pkg/aceite/aceite_pg_test.go"
+    teste: "TestAceite_1_DiffSafetyNetAndNormalization"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Normalização antes do diff (ordem de tabelas, caixa de tipos), chaveamento por definição completa para FKs/índices/triggers sem nome ou duplicados, rede de segurança pós-aplicação sempre ativa (inclusive quando há outras mudanças) e mutação por reflexão de cada campo exportado de pkg/schema isoladamente e junto com add_column."
+    o_que_nao_prova: "Não prova geração completa de DDL para objetos ainda não renderizados (G2+); estes continuam falhando fechado com ErrUnhandledDifference."
+    o_que_falta: "Nenhum para a regra geral do G1.3."
+
+  - id: G1.3-2
+    estado: feito
+    arquivo: "pkg/provider/sqlite/roundtrip.go, pkg/provider/sqlite/sqlite.go, pkg/aceite/aceite_test.go"
+    teste: "TestAceite_2_SQLiteInspectUnsupportedCases"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Rejeição de UNIQUE de coluna/tabela, ON CONFLICT, COLLATE com quebra de linha, PRIMARY KEY DESC e aceitação de coluna chamada 'check'; além de 10.000 esquemas aleatórios em TestAceite_RandomSQLite10000 (seed=20261229) comparando tokens e catálogo bruto :memory: (table_list, table_xinfo, index_list, index_xinfo, foreign_key_list)."
+    o_que_nao_prova: "Não testa tabelas SQLite criadas por extensões binárias de terceiros nem drivers CGO (ex.: mattn/go-sqlite3); validado apenas com modernc.org/sqlite."
+    o_que_falta: "Nenhum para a regra geral do G1.3."
+
+  - id: G1.3-3
+    estado: feito
+    arquivo: "pkg/provider/postgres/postgres.go, pkg/aceite/aceite_pg_test.go"
+    teste: "TestAceite_3_PostgresInspectAllowlistAndVirtual"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Leitura de PrimaryKey para o modelo, allowlist em pg_class/pg_attribute/pg_constraint/pg_index/pg_inherits/pg_rewrite/pg_policy/pg_trigger/pg_description/ACLs, detecção de coluna gerada VIRTUAL (attgenerated='v') em PostgreSQL 19.0 real e 1.000 esquemas aleatórios comparando pg_catalog bruto em PG 19.0 e PG 15.20."
+    o_que_nao_prova: "Não testado em PostgreSQL 16, 17 ou 18 localmente (apenas PG 15.20 e PG 19.0 instalados nesta máquina)."
+    o_que_falta: "Execução em PG 16/17/18 na matriz de CI."
+
+  - id: G1.3-4
+    estado: feito
+    arquivo: "pkg/sqlcheck/sqlcheck.go, pkg/sqlcheck/sqlcheck_test.go, pkg/provider/sqlite/sqlite.go, pkg/provider/postgres/postgres.go"
+    teste: "TestAceite_4_SQLCheckTypesAndDefaults"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Allowlist de tipos por dialeto, validação estrita de DEFAULT (rejeitando cláusulas DDL/colunas extras/E''/U&''/$$), testes unitários em pkg/sqlcheck e fuzzing (FuzzValidateTypeForDialect e FuzzValidateDefault)."
+    o_que_nao_prova: "Não substitui um parser SQL completo para expressões arbitrárias complexas (por isso E'', U&'' e $$ ficam bloqueados fail-closed)."
+    o_que_falta: "Nenhum para a regra geral do G1.3."
+
+  - id: G1.3-5
+    estado: feito
+    arquivo: "pkg/provider/sqlite/fileid_unix.go, pkg/provider/sqlite/fileid_windows.go, pkg/provider/sqlite/flock_unix.go, pkg/provider/sqlite/flock_windows.go, pkg/provider/sqlite/sqlite.go, pkg/provider/postgres/postgres.go, pkg/provider/provider.go"
+    teste: "TestAceite_5_SQLiteLockExternalWriterHardlinkTimeouts"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Bloqueio de processo externo escritor via BEGIN IMMEDIATE real, compartilhamento de lockfile entre hardlinks em diretórios diferentes via (dev, ino), timeout==0 retornando imediatamente sem travar, e LockTimeout/StatementTimeout honrados."
+    o_que_nao_prova: "LockFileEx e GetFileInformationByHandle no Windows foram apenas compilados e verificados com GOOS=windows go vet/test -c, não executados em runtime Windows/macOS."
+    o_que_falta: "Execução em runtime Windows/macOS na matriz de CI."
+
+  - id: G1.3-6
+    estado: feito
+    arquivo: "pkg/executor/executor.go, pkg/executor/executor_test.go, pkg/provider/provider.go, pkg/provider/fake/fake.go, pkg/provider/fake/fake_test.go, pkg/aceite/aceite_test.go"
+    teste: "TestAceite_6_ExecutorUnknownOutcomeAndAllowlist"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/aceite_depois_pg19.txt"
+    o_que_o_teste_prova: "Preservação de stratum:in_progress em falhas de resultado desconhecido (io.ErrUnexpectedEOF), propagação de erro de RecordFailure com errors.Join, ApplyAtomicWithCheckpoint atômico, allowlist CanProveStatement bloqueando WITH/multi-stmt/CTAS/CALL/setval/TRUNCATE/COPY/DO, remoção de ApplyAutoCommitWithDBOnlyResume de fake.go e SIGKILL real em processo filho nos passos 1, 2 e 3 (TestAceite_RealChildSIGKILL)."
+    o_que_nao_prova: "Não testa queda de energia/kernel panic real de disco físico; simula SIGKILL de processo filho e queda de conexão injetada."
+    o_que_falta: "Nenhum para a regra geral do G1.3."
+
+  - id: G1.3-7
+    estado: feito
+    arquivo: "pkg/executor/executor.go, pkg/aceite/aceite_test.go, docs/gates/evidencias/G1.3/atlas_ce_roundtrip.txt"
+    teste: "TestAceite_7_AtlasCEBidirectionalHandoff"
+    tipo_teste: go
+    evidencia: "docs/gates/evidencias/G1.3/atlas_ce_roundtrip.txt"
+    o_que_o_teste_prova: "Interoperabilidade bidirecional real com o binário atlas-ce compilado (ac90f89c): Atlas CE interrompido no meio de 3 comandos -> Stratum valida partial_hashes e conclui (atlas migrate status OK), e Stratum interrompido no meio de 3 comandos -> Atlas CE valida partial_hashes e hash de atlas.sum e conclui."
+    o_que_nao_prova: "Provado em SQLite com atlas-ce ac90f89c; handoff bidirecional com atlas-ce contra PostgreSQL não foi executado neste teste."
+    o_que_falta: "Estender prova bidirecional atlas-ce para PostgreSQL em G2."
+
+  - id: G1.3-8
+    estado: parcial
+    arquivo: "docs/gates/status.yaml, scripts/check_status.py, .github/workflows/ci.yml, docs/specs/backup-restauracao.md, docs/providers/sqlite.md, docs/specs/executor-recuperacao.md, pkg/provider/conformance/conformance.go"
+    teste: "check_status.py"
+    tipo_teste: script
+    evidencia: "docs/gates/evidencias/G1.3/validators_g13.txt"
+    o_que_o_teste_prova: "Integridade de status.yaml (incluindo o_que_o_teste_prova e o_que_nao_prova), set -euo pipefail no ci.yml, números reais da POC 6 (34,67 s / 5,67 s), specs atualizadas e conformance expandido com timeout==0, round-trip de PK e detecção de view oculta."
+    o_que_nao_prova: "Não executou GitHub Actions remoto (sem remote configurado) nem golangci-lint (não instalado localmente)."
+    o_que_falta: "Execução real do workflow .github/workflows/ci.yml no GitHub Actions com runners Windows/macOS e PG 15–19."
+
+  - id: A1
+    estado: parcial
+    arquivo: "pkg/provider/sqlite/fileid_unix.go, pkg/provider/sqlite/fileid_windows.go"
+    teste: "EXIT_WIN_TESTC=0"
+    tipo_teste: script
+    evidencia: "docs/gates/evidencias/G1.3/cross_platform_g13.txt"
+    o_que_o_teste_prova: "Compilação limpa e go vet/go test -c para GOOS=windows e GOOS=darwin em todos os pacotes."
+    o_que_nao_prova: "Execução dos binários em runtime Windows e macOS reais."
+    o_que_falta: "Rodar testes em runtime Windows e macOS reais na matriz de CI."
+
+  - id: B4
+    estado: parcial
+    arquivo: ".github/workflows/ci.yml"
+    teste: "ci.yml_pipefail"
+    tipo_teste: script
+    evidencia: "docs/gates/evidencias/G1.3/validators_g13.txt"
+    o_que_o_teste_prova: "Workflow contém set -euo pipefail no step PG e matriz Go 1.26/1.27 + PG 15–19."
+    o_que_nao_prova: "Execução no GitHub Actions remoto e golangci-lint local."
+    o_que_falta: "Execução real no GitHub Actions com remote configurado."

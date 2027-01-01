@@ -1,0 +1,36 @@
+# Stratum — Local-First Schema-as-Code CLI
+
+> 100% local SQLite and PostgreSQL 15-19 schema inspection, HCL round-trip, SQL diff planning, and versioned migration directory workflows (migrate diff/hash/validate) compatible with Atlas CE (ac90f89c).
+
+## Commands
+- `stratum schema inspect`: Inspect a schema from SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, Turso, HCL/SQL file, directory, or external_schema
+- `stratum schema diff`: Calculate SQL diff between two schema states across SQLite, PostgreSQL 15-19, libSQL, D1, or Turso (read/plan only)
+- `stratum schema fmt`: Format HCL schema files in place (or verify with --check)
+- `stratum schema apply`: Apply a desired schema state directly to SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, or Turso
+- `stratum schema clean`: Drop all schema objects from a database with approval guard
+- `stratum schema test`: Validate a declarative schema and run *.test.hcl schema tests
+- `stratum schema plan`: Generate, save, or inspect a deterministic pre-approved schema execution plan
+- `stratum migrate diff`: Generate a versioned SQL migration file and update atlas.sum
+- `stratum migrate new`: Create a new empty versioned SQL migration file and update atlas.sum
+- `stratum migrate hash`: Recalculate atlas.sum checksum file for a migration directory
+- `stratum migrate validate`: Validate atlas.sum integrity, MIG-15 rules, and replay migrations
+- `stratum migrate status`: Inspect migration status (applied vs pending) without mutating the database
+- `stratum migrate apply`: Apply pending versioned SQL migrations to SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, or Turso
+- `stratum migrate set`: Set the current version in atlas_schema_revisions (baseline/resolved/reset)
+- `stratum migrate import`: Import migrations from Flyway, Goose, golang-migrate, or Prisma into a Stratum directory
+- `stratum migrate lint`: Analyze migration files for destructive and data-dependent changes
+- `stratum migrate drift`: Detect schema drift between live database and applied migration history
+- `stratum migrate test`: Replay and test migration files and *.test.hcl assertions
+- `stratum migrate down`: Revert one or more applied migration revisions safely
+- `stratum migrate checkpoint`: Consolidate migration history into a checkpoint file
+- `stratum migrate rebase`: Re-timestamp migration files cleanly and recalculate atlas.sum
+- `stratum migrate edit`: Edit a migration file with $EDITOR and recalculate atlas.sum
+- `stratum migrate rm`: Remove unapplied migration file(s) and recalculate atlas.sum
+- `stratum restore`: Restore a local SQLite database via SQLite Online Backup API (NewRestore)
+- `stratum version`: Print the Stratum CLI version
+
+## Documentation
+- [CLI Reference](docs/reference/cli.md)
+- [Vindo do Atlas](docs/guides/vindo-do-atlas.md)
+- [Matriz de Compatibilidade CE](docs/compat/compat-matrix.md)
+- [Divergências](docs/compat/DIVERGENCIAS.md)

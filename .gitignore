@@ -1,0 +1,12 @@
+# Compiled binaries and temporary POC artifacts
+poc/atlas_sum/bin/
+*.db
+*.db-wal
+*.db-shm
+*.bak.db
+__pycache__/
+*.pyc
+.DS_Store
+# Local per-project state and approvals (never tracked by Git — REQ-PLN-006)
+.stratum/
+.stratum/approvals.json

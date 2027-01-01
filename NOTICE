@@ -1,0 +1,15 @@
+Stratum
+Copyright 2026 Stratum Contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Stratum is an independent project. It is NOT affiliated with, sponsored by,
+or endorsed by Ariga (ariga.io). References to "Atlas" or "Atlas Community
+Edition" appear solely to describe compatibility targets for file formats,
+revision table schemas, CLI flags, and migration conventions.
+
+Third-Party Components:
+- github.com/hashicorp/hcl/v2 (Mozilla Public License 2.0)
+- github.com/zclconf/go-cty (MIT License)
+- modernc.org/sqlite (BSD-3-Clause License)
+- github.com/jackc/pgx/v5 (MIT License)

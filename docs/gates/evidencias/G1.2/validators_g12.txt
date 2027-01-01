@@ -1,0 +1,43 @@
+=== validate_traceability.py ===
+=== Stratum Traceability & Integrity Report ===
+Requirements (REQ-*):      87
+Tasks & Epics:             33
+Compat Matrix Total:       167 (unsupported=12)
+  Meta (No Escopo):        155 (strict=131, divergence=18, extension=6)
+  Implementado:            2/155
+  Comprovado por Teste:    2/155 (1.3%)
+Failure Modes (FM-*):      26
+Markdown Links Checked:    77
+Errors Found:              0
+
+STATUS: PASS (0 errors)
+B1 test_ref existence check: PASS
+EXIT_TRACE=0
+=== check_skip_allowlist.py ===
+Skip Allowlist Check: files=20, skips_found=6, violations=0
+STATUS: PASS
+EXIT_SKIP=0
+=== check_public.py ===
+OK: working tree clean (no public-readiness leaks detected).
+EXIT_PUB=0
+=== docgen_check ===
+15:## Flags planejadas (G1.2: parser completo pendente; hoje validadas parcialmente em `pkg/cli`)
+EXIT_DOCGEN=0
+=== ci.yml_static_check ===
+17:      - name: Check gofmt
+18:        run: test -z "$(gofmt -l .)"
+22:        run: python3 scripts/check_status.py
+24:        run: python3 scripts/check_public.py
+27:      - name: go vet (linux, windows, darwin)
+30:          GOOS=windows GOARCH=amd64 go vet ./...
+31:          GOOS=darwin GOARCH=arm64 go vet ./...
+32:      - name: Cross-compile builds (windows, darwin)
+34:          GOOS=windows GOARCH=amd64 go build ./...
+35:          GOOS=darwin GOARCH=arm64 go build ./...
+36:      - name: Run golangci-lint
+37:        uses: golangci/golangci-lint-action@v6
+40:      - name: Run govulncheck
+41:        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+49:        os: [ubuntu-latest, macos-latest, windows-latest]
+87:          STRATUM_CI_REQUIRE_PG: "1"
+EXIT_CI=0

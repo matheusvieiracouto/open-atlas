@@ -1,0 +1,230 @@
+matrix: SQLite
+title: Matriz de Compatibilidade SQLite
+items:
+- id: SQL-01A
+  category: ddl
+  name: CREATE TABLE
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: Criação de tabela padrão e WITHOUT ROWID/STRICT
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-01B
+  category: ddl
+  name: ALTER TABLE simples
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: ADD COLUMN e DROP COLUMN nativos sem rebuild (renames nunca são adivinhados)
+  test_ref: pkg/provider/sqlite/b2_alter_rebuild_test.go::TestB2_NativeAlterTableVs12StepRebuild
+- id: SQL-01C
+  category: ddl
+  name: DROP TABLE
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: Exclusão de tabela com verificação de dependências
+  test_ref: pkg/diff/g1_1_repro_test.go::TestRepro_ToStateNilBlockedWithoutAllowDestructive
+- id: SQL-02A
+  category: ddl
+  name: Índice B-Tree padrão
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: CREATE e DROP INDEX normal
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-02B
+  category: ddl
+  name: Índice UNIQUE
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: CREATE UNIQUE INDEX
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-02C
+  category: ddl
+  name: Índice parcial (WHERE)
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: Índice com cláusula WHERE
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-02D
+  category: ddl
+  name: Índice de expressão
+  parity: strict
+  gate: G2
+  req: REQ-SQL-001
+  status: tested
+  note: Índice sobre expressão SQL
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-03A
+  category: ddl
+  name: Foreign Key padrão
+  parity: strict
+  gate: G3
+  req: REQ-SQL-002
+  status: tested
+  note: Restrição referencial padrão
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-03B
+  category: ddl
+  name: Foreign Key ON DELETE CASCADE
+  parity: strict
+  gate: G3
+  req: REQ-SQL-002
+  status: tested
+  test_ref: pkg/provider/sqlite/b2_alter_rebuild_test.go::TestSQLite_Rebuild12Step_PreservesOnDeleteCascadeChildRows
+  note: Protegida contra disparo acidental no rebuild (POC 1 e 2)
+- id: SQL-03C
+  category: ddl
+  name: Foreign Key autorreferente
+  parity: strict
+  gate: G3
+  req: REQ-SQL-002
+  status: tested
+  note: Inspeção, diff e round-trip HCL de FK autorreferente
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-04A
+  category: ddl
+  name: CHECK constraint
+  parity: strict
+  gate: G3
+  req: REQ-SQL-001
+  status: tested
+  note: Inspeção e diff de CHECK
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-04B
+  category: ddl
+  name: Coluna gerada VIRTUAL
+  parity: strict
+  gate: G3
+  req: REQ-SQL-001
+  status: tested
+  note: Coluna GENERATED ALWAYS AS (...) VIRTUAL
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_30RealSQLiteSchemas
+- id: SQL-04C
+  category: ddl
+  name: Coluna gerada STORED
+  parity: strict
+  gate: G3
+  req: REQ-SQL-001
+  status: tested
+  note: Coluna GENERATED ALWAYS AS (...) STORED
+  test_ref: pkg/provider/sqlite/g1_2_repro_test.go::TestG12_Audit_SQLiteGeneratedSymlinkAndAllowAttach
+- id: SQL-05
+  category: ddl
+  name: Rebuild 12 passos com verificação de conteúdo esperado
+  parity: divergence
+  gate: G3
+  req: REQ-SQL-002
+  status: tested
+  note: 'Divergência de segurança: hash tipado (typeof+valor) e bloqueio de conversão
+    com perda'
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_RebuildTypedHashVerification_SQL05
+- id: SQL-06
+  category: safety
+  name: PRAGMA foreign_keys = OFF com releitura obrigatória
+  parity: divergence
+  gate: G3
+  req: REQ-SQL-002
+  status: tested
+  note: 'Divergência de segurança: aborta se releitura != 0 (POC 2)'
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_PragmaForeignKeysOffReRead_SQL06
+- id: SQL-07
+  category: safety
+  name: Backup VACUUM INTO em Conn2 sob Conn1 BEGIN IMMEDIATE
+  parity: divergence
+  gate: G3
+  req: REQ-BAK-001
+  status: tested
+  note: 'Divergência de segurança: exige >= 3,5x espaço livre; opt-out --no-backup
+    (POC 3 e 6)'
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_BackupVacuumInto_SQL07
+- id: SQL-08A
+  category: ddl
+  name: Views preservadas durante rebuild
+  parity: strict
+  gate: G3
+  req: REQ-SQL-003
+  status: tested
+  note: Drop e recriação ordenada de views dependentes (HCL-12)
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_RebuildPreservesViewsAndExternalTriggers_SQL08A_SQL08C
+- id: SQL-08B
+  category: ddl
+  name: Triggers próprios preservados durante rebuild
+  parity: strict
+  gate: G3
+  req: REQ-SQL-003
+  status: tested
+  note: Recriação de triggers da tabela reconstruída (HCL-14)
+  test_ref: pkg/provider/sqlite/views_triggers_test.go::TestSQLite_ViewsAndTriggers_InspectDiffHCLAndRebuild
+- id: SQL-08C
+  category: ddl
+  name: Triggers externos preservados durante rebuild
+  parity: strict
+  gate: G3
+  req: REQ-SQL-003
+  status: tested
+  note: Recriação de triggers de outras tabelas que referenciam a alterada
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_RebuildPreservesViewsAndExternalTriggers_SQL08A_SQL08C
+- id: SQL-09A
+  category: ddl
+  name: FTS5 exclusão automática de tabelas sombra
+  parity: strict
+  gate: G3
+  req: REQ-SQL-005
+  status: tested
+  note: Ignora _data, _idx, _content, _docsize e _config no diff
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_FTS5ShadowExclusionAndIndexRebuild_SQL09A_SQL09B
+- id: SQL-09B
+  category: ddl
+  name: FTS5 rebuild de índice
+  parity: strict
+  gate: G3
+  req: REQ-SQL-005
+  status: tested
+  note: Reconstrução segura de índice FTS5
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_FTS5ShadowExclusionAndIndexRebuild_SQL09A_SQL09B
+- id: SQL-10
+  category: safety
+  name: Authorizer bloqueando SQLITE_ATTACH em Conn1
+  parity: divergence
+  gate: G3
+  req: REQ-SQL-004
+  status: tested
+  note: Divergência de segurança (POC 5); opt-in --allow-attach
+  test_ref: pkg/provider/sqlite/g3_safety_rebuild_test.go::TestSQLite_G3_AuthorizerBlocksAttach_SQL10
+- id: SQL-11
+  category: recovery
+  name: Restauração via Online Backup API (NewRestore)
+  parity: extension
+  gate: G4a
+  req: REQ-BAK-002
+  status: tested
+  note: 'Extensão aditiva local: superior a file-swap em WAL (POC 3)'
+  test_ref: pkg/provider/sqlite/g4a_restore_test.go::TestSQLite_G4a_OnlineBackupRestore_SQL11
+- id: SQL-12
+  category: safety
+  name: Bloqueio fail-closed em tabelas virtuais desconhecidas
+  parity: divergence
+  gate: G2
+  req: REQ-SQL-005
+  status: tested
+  note: 'Divergência de segurança: nunca emite DROP silencioso'
+  test_ref: pkg/aceite/b1_real_schemas_test.go::TestAceite_B1_ViewsTriggersVirtualTablesRemainUnsupported
+- id: SQL-13
+  category: compat
+  name: Alternância Atlas CE e Stratum sem drift (SQLite)
+  parity: strict
+  gate: G4a
+  req: REQ-MIG-002
+  status: tested
+  note: Suite de compatibilidade cruzada com binário Atlas CE
+  test_ref: pkg/executor/a5_revisions_test.go::TestA5_BidirectionalAtlasCESQLite

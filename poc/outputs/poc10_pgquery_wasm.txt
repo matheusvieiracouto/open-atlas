@@ -1,0 +1,16 @@
+# Command: POC10_WASM_PATH=<libpg_query.so> go test -v -count=1 ./...
+# Go: go version go1.27.5 linux/amd64
+# Date: 2026-12-29T13:56:06Z
+=== RUN   TestPOC10_SubprocessMeasure
+--- PASS: TestPOC10_SubprocessMeasure (0.00s)
+=== RUN   TestPOC10_PGQueryWASMBenchAndDiskCache
+    poc10_pgquery_test.go:105: In-process cold start parse: 1.292084065s (Concurrent=true)
+    poc10_pgquery_test.go:128: TransactionStmt detection + ADD VALUE + CREATE ROLE SCRAM: 7/7 OK
+    poc10_pgquery_test.go:146: 20 parses of 100-stmt DDL: total=159.185942ms, avg/file=7.959297ms, avg/stmt=79.592µs
+    poc10_pgquery_test.go:147: Process Memory (in-process): Go Heap=10.58 MB, Sys=287.74 MB, OS VmRSS=296.59 MB, OS VmHWM=296.59 MB
+    poc10_pgquery_test.go:166: [Subprocess 1 - No disk cache]    RESULT mode=default_wasilibs startup=1.541585731s VmRSS=269.77MB VmHWM=269.77MB
+    poc10_pgquery_test.go:172: [Subprocess 2 - Disk cache COLD]  RESULT mode=wazero_disk_cache label=cold_populate compile=1.430138867s VmRSS=266.45MB VmHWM=291.30MB
+    poc10_pgquery_test.go:173: [Subprocess 3 - Disk cache WARM]  RESULT mode=wazero_disk_cache label=warm_hit compile=246.457204ms VmRSS=38.82MB VmHWM=38.82MB
+--- PASS: TestPOC10_PGQueryWASMBenchAndDiskCache (4.70s)
+PASS
+ok  	stratum-poc/pgquery_wasm	4.720s

@@ -1,0 +1,169 @@
+?   	stratum/cmd/stratum	[no test files]
+?   	stratum/internal/docgen	[no test files]
+=== RUN   TestCLI_VersionCommand
+--- PASS: TestCLI_VersionCommand (0.00s)
+=== RUN   TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+--- PASS: TestCLI_OutOfScopeCloudCommandsAndSchemesRejected (0.00s)
+=== RUN   TestCLI_ExitCodesDefaultAndDetailed
+--- PASS: TestCLI_ExitCodesDefaultAndDetailed (0.00s)
+=== RUN   TestRepro_ExitCodesMatchSpec
+--- PASS: TestRepro_ExitCodesMatchSpec (0.00s)
+=== RUN   TestRepro_UnknownFlagAndMissingConfigFail
+--- PASS: TestRepro_UnknownFlagAndMissingConfigFail (0.00s)
+PASS
+ok  	stratum/pkg/cli	1.019s
+=== RUN   TestDiff_DiffHooksNoCycleContract
+--- PASS: TestDiff_DiffHooksNoCycleContract (0.00s)
+=== RUN   TestDiff_BlocksUnsupportedObjectsNeverDrops
+--- PASS: TestDiff_BlocksUnsupportedObjectsNeverDrops (0.00s)
+=== RUN   TestRepro_ToStateNilBlockedWithoutAllowDestructive
+--- PASS: TestRepro_ToStateNilBlockedWithoutAllowDestructive (0.00s)
+=== RUN   TestRepro_CompareDetectsColumnDropAndModify
+--- PASS: TestRepro_CompareDetectsColumnDropAndModify (0.00s)
+=== RUN   TestRepro_DestructiveChangeBlocked
+--- PASS: TestRepro_DestructiveChangeBlocked (0.00s)
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/schema_enum
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/schema_func
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/schema_seq
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/realm_role
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/table_rls
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/table_strict
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/table_without_rowid
+=== RUN   TestG12_A2_UnhandledDifferencesFailClosed/table_comment
+--- PASS: TestG12_A2_UnhandledDifferencesFailClosed (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/schema_enum (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/schema_func (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/schema_seq (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/realm_role (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/table_rls (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/table_strict (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/table_without_rowid (0.00s)
+    --- PASS: TestG12_A2_UnhandledDifferencesFailClosed/table_comment (0.00s)
+=== RUN   TestG12_Audit_SchemaDropObjectsAndDestructiveKindGuard
+--- PASS: TestG12_Audit_SchemaDropObjectsAndDestructiveKindGuard (0.00s)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/unique_index
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/foreign_key
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/primary_key
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/check
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/trigger
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/view
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/collation
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/generated
+--- PASS: TestG12_A2_CompareDetectsAllTableObjects (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/unique_index (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/foreign_key (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/primary_key (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/check (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/trigger (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/view (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/collation (0.00s)
+    --- PASS: TestG12_A2_CompareDetectsAllTableObjects/generated (0.00s)
+PASS
+ok  	stratum/pkg/diff	1.016s
+=== RUN   TestG12_A8_AmbiguousInProgressDMLAlwaysStops
+--- PASS: TestG12_A8_AmbiguousInProgressDMLAlwaysStops (0.01s)
+=== RUN   TestG12_A9_HashFormatAndRevisionTypeExecute
+--- PASS: TestG12_A9_HashFormatAndRevisionTypeExecute (0.01s)
+=== RUN   TestG12_Audit_DMLBypassAndHashVerify
+--- PASS: TestG12_Audit_DMLBypassAndHashVerify (0.00s)
+PASS
+ok  	stratum/pkg/executor	1.038s
+=== RUN   TestPlan_HashCoversAllFields
+    plan_test.go:201: Verified PlanHash mutation sensitivity across 61 leaf fields
+--- PASS: TestPlan_HashCoversAllFields (0.01s)
+=== RUN   TestPlan_TypedRuntimeOperationsInHash
+--- PASS: TestPlan_TypedRuntimeOperationsInHash (0.00s)
+=== RUN   TestPlan_ExpectPlanHashMismatchAborts
+--- PASS: TestPlan_ExpectPlanHashMismatchAborts (0.00s)
+=== RUN   TestPlan_ApprovalRejectsForeignKeyOrGitTracked
+--- PASS: TestPlan_ApprovalRejectsForeignKeyOrGitTracked (0.02s)
+=== RUN   TestRepro_PlanHashRejectsInvalidUTF8
+--- PASS: TestRepro_PlanHashRejectsInvalidUTF8 (0.00s)
+=== RUN   TestRepro_ApprovalHardening
+--- PASS: TestRepro_ApprovalHardening (0.00s)
+=== RUN   TestG12_A11_RejectUnverifiedClusterID
+--- PASS: TestG12_A11_RejectUnverifiedClusterID (0.00s)
+=== RUN   FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic
+=== RUN   FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#0
+=== RUN   FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#1
+=== RUN   FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#2
+=== RUN   FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#3
+--- PASS: FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic (0.00s)
+    --- PASS: FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#0 (0.00s)
+    --- PASS: FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#1 (0.00s)
+    --- PASS: FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#2 (0.00s)
+    --- PASS: FuzzComputeHash_RejectsInvalidUTF8AndIsDeterministic/seed#3 (0.00s)
+PASS
+ok  	stratum/pkg/plan	1.049s
+=== RUN   TestRegistry_RegisterLookupAndRejectsAtlasScheme
+--- PASS: TestRegistry_RegisterLookupAndRejectsAtlasScheme (0.00s)
+PASS
+ok  	stratum/pkg/provider	1.012s
+=== RUN   TestConformance_RejectsNilLockerAndExecutor
+--- PASS: TestConformance_RejectsNilLockerAndExecutor (0.00s)
+=== RUN   TestConformance_RejectsNoopExecuteTypedOp
+--- PASS: TestConformance_RejectsNoopExecuteTypedOp (0.00s)
+=== RUN   TestConformance_RejectsFakeLock
+--- PASS: TestConformance_RejectsFakeLock (0.00s)
+=== RUN   TestConformance_RejectsInconsistentIsEmptyForDev
+--- PASS: TestConformance_RejectsInconsistentIsEmptyForDev (0.00s)
+PASS
+ok  	stratum/pkg/provider/conformance	1.013s
+=== RUN   TestContract_FakeProvider4Axes_G1
+--- PASS: TestContract_FakeProvider4Axes_G1 (0.00s)
+=== RUN   TestExecutor_AutoCommitDDLMidFailureAndDBOnlyResume
+--- PASS: TestExecutor_AutoCommitDDLMidFailureAndDBOnlyResume (0.00s)
+PASS
+ok  	stratum/pkg/provider/fake	1.013s
+=== RUN   TestPostgresProvider_G1MinimalRealFlow
+    postgres_test.go:19: SKIP-PG-UNAVAILABLE: set STRATUM_TEST_PG_URL to run real PostgreSQL integration test
+--- SKIP: TestPostgresProvider_G1MinimalRealFlow (0.00s)
+=== RUN   TestG12_PG_IsEmptyForDevWithDomainAndCompositeType
+    postgres_test.go:115: SKIP-PG-UNAVAILABLE: set STRATUM_TEST_PG_URL
+--- SKIP: TestG12_PG_IsEmptyForDevWithDomainAndCompositeType (0.00s)
+=== RUN   TestG12_PG_AllSchemaAndGeneratedIdentityInspect
+    postgres_test.go:163: SKIP-PG-UNAVAILABLE: set STRATUM_TEST_PG_URL
+--- SKIP: TestG12_PG_AllSchemaAndGeneratedIdentityInspect (0.00s)
+=== RUN   TestG12_PG_AcquireTimeoutAndReadOnly
+    postgres_test.go:229: SKIP-PG-UNAVAILABLE: set STRATUM_TEST_PG_URL
+--- SKIP: TestG12_PG_AcquireTimeoutAndReadOnly (0.00s)
+=== RUN   TestG12_PG_RecordFailureZeroRows
+    postgres_test.go:273: SKIP-PG-UNAVAILABLE: set STRATUM_TEST_PG_URL
+--- SKIP: TestG12_PG_RecordFailureZeroRows (0.00s)
+=== RUN   TestG12_PG_RejectSQLInjectionInType
+--- PASS: TestG12_PG_RejectSQLInjectionInType (0.00s)
+PASS
+ok  	stratum/pkg/provider/postgres	1.014s
+=== RUN   TestSQLiteProvider_G1MinimalRealFlow
+    sqlite_test.go:38: SQLite engine=sqlite version=3.54.1 dbID=file:/tmp/TestSQLiteProvider_G1MinimalRealFlow1567113419/001/g1_test.db:dev:43:ino:3157430
+--- PASS: TestSQLiteProvider_G1MinimalRealFlow (0.25s)
+=== RUN   TestG12_A4_StrictAndGeneratedInspection
+--- PASS: TestG12_A4_StrictAndGeneratedInspection (0.01s)
+=== RUN   TestG12_A6_RejectSQLInjectionInTypeAndDefault
+--- PASS: TestG12_A6_RejectSQLInjectionInTypeAndDefault (0.00s)
+=== RUN   TestG12_A7_ReadOnlyLockAndRealPath
+--- PASS: TestG12_A7_ReadOnlyLockAndRealPath (0.01s)
+=== RUN   TestG12_A13_OpenOptionsNotSilentlyIgnored
+--- PASS: TestG12_A13_OpenOptionsNotSilentlyIgnored (0.00s)
+=== RUN   TestG12_A9_RevisionStoreErrorsAndPartialHashFormat
+--- PASS: TestG12_A9_RevisionStoreErrorsAndPartialHashFormat (0.01s)
+=== RUN   TestG12_Audit_SQLiteGeneratedSymlinkAndAllowAttach
+--- PASS: TestG12_Audit_SQLiteGeneratedSymlinkAndAllowAttach (0.16s)
+PASS
+ok  	stratum/pkg/provider/sqlite	1.445s
+?   	stratum/pkg/schema	[no test files]
+=== RUN   TestSecret_ResolveEnvAndFile0600
+--- PASS: TestSecret_ResolveEnvAndFile0600 (0.00s)
+=== RUN   TestSecret_RejectsWorldReadableFile
+--- PASS: TestSecret_RejectsWorldReadableFile (0.00s)
+=== RUN   TestSecret_RejectsRemoteTokenInCLIFlag
+--- PASS: TestSecret_RejectsRemoteTokenInCLIFlag (0.00s)
+=== RUN   TestRepro_ValidateCLIFlagsCoversAllDSNFlagsAndUserinfo
+--- PASS: TestRepro_ValidateCLIFlagsCoversAllDSNFlagsAndUserinfo (0.00s)
+=== RUN   TestG12_A12_PositionalURLSecretsRejected
+--- PASS: TestG12_A12_PositionalURLSecretsRejected (0.00s)
+PASS
+ok  	stratum/pkg/secret	1.014s
+?   	stratum/pkg/sqlcheck	[no test files]

@@ -1,0 +1,35 @@
+=== RUN   TestPOC06_VolumeRealistic1KBRowsTypedHash
+    poc04_05_06_test.go:270: Seeded 1000000 rows (~1 KB each, TEXT+BLOB+NULL+REAL + 2 indexes) in 36.18636977s (DB size: 1155.21 MB)
+    poc04_05_06_test.go:360: Realistic ~1KB/row (1000000 rows) rebuild + typed-hash metrics:
+    poc04_05_06_test.go:361:   Original DB size: 1155.21 MB
+    poc04_05_06_test.go:362:   Backup (VACUUM INTO) size: 1151.48 MB, duration: 8.533351073s
+    poc04_05_06_test.go:363:   Rebuild CREATE+INSERT+2 INDEXES duration: 9.42375583s
+    poc04_05_06_test.go:364:   Typed content hash verify duration: 5.672302977s (sha256=a12003ca45c1c310...)
+    poc04_05_06_test.go:365:   DROP+RENAME+COMMIT duration: 11.044394648s
+    poc04_05_06_test.go:366:   TOTAL LOCK RETENTION: 34.673937194s
+    poc04_05_06_test.go:367:   PEAK DISK (DB=1155.21 MB + WAL=1155.44 MB + Backup=1151.48 MB): 3462.13 MB (ratio 3.00x original)
+--- PASS: TestPOC06_VolumeRealistic1KBRowsTypedHash (71.11s)
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/text_start
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/text_middle
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/text_end
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/blob_start
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/blob_middle
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/blob_end
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/real_small_delta
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/empty_text_vs_null
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/null_blob_vs_empty_blob
+=== RUN   TestG12_A16_TypedTableHashDetectsCorruption/hash_encoding_pos_zero_vs_neg_zero
+--- PASS: TestG12_A16_TypedTableHashDetectsCorruption (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/text_start (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/text_middle (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/text_end (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/blob_start (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/blob_middle (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/blob_end (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/real_small_delta (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/empty_text_vs_null (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/null_blob_vs_empty_blob (0.00s)
+    --- PASS: TestG12_A16_TypedTableHashDetectsCorruption/hash_encoding_pos_zero_vs_neg_zero (0.00s)
+PASS
+ok  	stratum-poc/sqlite	71.121s

@@ -1,0 +1,12 @@
+?   	stratum/cmd/stratum	[no test files]
+?   	stratum/internal/docgen	[no test files]
+ok  	stratum/pkg/cli	1.013s
+ok  	stratum/pkg/diff	1.017s
+ok  	stratum/pkg/plan	1.054s
+ok  	stratum/pkg/provider	1.017s
+ok  	stratum/pkg/provider/conformance	1.014s
+ok  	stratum/pkg/provider/fake	1.012s
+ok  	stratum/pkg/provider/postgres	1.015s
+ok  	stratum/pkg/provider/sqlite	1.037s
+?   	stratum/pkg/schema	[no test files]
+ok  	stratum/pkg/secret	1.014s

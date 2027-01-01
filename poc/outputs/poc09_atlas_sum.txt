@@ -1,0 +1,43 @@
+# Command: go test -v -count=1 ./...
+# Go: go version go1.27.5 linux/amd64
+# Atlas CE commit: ac90f89ccf78be195cc9b9116ff0d6c61b2b3bd5
+# Date: 2026-12-29T13:56:03Z
+=== RUN   TestPOC09_AtlasSumByteIdenticalLFAndCRLF
+=== RUN   TestPOC09_AtlasSumByteIdenticalLFAndCRLF/LF_only
+    poc09_test.go:144: [LF_only] Atlas CE atlas.sum:
+        h1:BB5FU+B3OgfB3/YS7eisheckQXm/WB3fbgo+fHs+cl4=
+        202612290001_init.sql h1:USEVnGpdd/nT+3WiagM7DHFtzptbIJYReZQy0zA2yNA=
+        202612290002_email.sql h1:FSOqbIWm4a3OFuFBdKduNjqK/fLxnDIea5SMaf/TUhw=
+    poc09_test.go:145: [LF_only] Stratum  atlas.sum:
+        h1:BB5FU+B3OgfB3/YS7eisheckQXm/WB3fbgo+fHs+cl4=
+        202612290001_init.sql h1:USEVnGpdd/nT+3WiagM7DHFtzptbIJYReZQy0zA2yNA=
+        202612290002_email.sql h1:FSOqbIWm4a3OFuFBdKduNjqK/fLxnDIea5SMaf/TUhw=
+    poc09_test.go:150: [LF_only] BYTE-FOR-BYTE IDENTICAL (189 bytes)!
+=== RUN   TestPOC09_AtlasSumByteIdenticalLFAndCRLF/CRLF_windows
+    poc09_test.go:144: [CRLF_windows] Atlas CE atlas.sum:
+        h1:qsNhdJYywU5N01hKo5L5Awmd4+JBRpy8lR2lUdMr8No=
+        202612290001_init.sql h1:6cFkem2mwIxCHYULtIMyDza1qclwhzN9GYYwbx8vjcE=
+        202612290002_email.sql h1:JKKrdIs4K55RhKGffipoEO8LuXupXeBXuzuq3NNiUqU=
+    poc09_test.go:145: [CRLF_windows] Stratum  atlas.sum:
+        h1:qsNhdJYywU5N01hKo5L5Awmd4+JBRpy8lR2lUdMr8No=
+        202612290001_init.sql h1:6cFkem2mwIxCHYULtIMyDza1qclwhzN9GYYwbx8vjcE=
+        202612290002_email.sql h1:JKKrdIs4K55RhKGffipoEO8LuXupXeBXuzuq3NNiUqU=
+    poc09_test.go:150: [CRLF_windows] BYTE-FOR-BYTE IDENTICAL (189 bytes)!
+    poc09_test.go:159: [CRLF diagnosis] Raw hash differs from LF atlas.sum; diagnoseCRLF() = true (clear user error emitted!)
+--- PASS: TestPOC09_AtlasSumByteIdenticalLFAndCRLF (0.09s)
+    --- PASS: TestPOC09_AtlasSumByteIdenticalLFAndCRLF/LF_only (0.07s)
+    --- PASS: TestPOC09_AtlasSumByteIdenticalLFAndCRLF/CRLF_windows (0.02s)
+=== RUN   TestPOC09B_AtlasCEReadsStratumPartialRevision
+    poc09_test.go:241: Atlas CE `migrate status` output (err=<nil>):
+        Migration Status: PENDING
+          -- Current Version: 202612290002 (1 statements applied)
+          -- Next Version:    202612290002 (1 statements left)
+          -- Executed Files:  2 (last one partially)
+          -- Pending Files:   1
+        
+        Last migration attempt had errors:
+          -- SQL:   CREATE UNIQUE INDEX idx_u2 ON users(id);
+          -- ERROR: UNIQUE constraint failed
+--- PASS: TestPOC09B_AtlasCEReadsStratumPartialRevision (0.06s)
+PASS
+ok  	stratum-poc/atlas_sum	0.150s

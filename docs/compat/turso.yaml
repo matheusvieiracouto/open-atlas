@@ -1,0 +1,57 @@
+matrix: Turso
+title: Matriz de Compatibilidade Turso (engine Rust / turso://)
+items:
+  - id: TRS-01
+    category: provider
+    name: "Provedor turso:// distinto de libsql:// com detecção de capacidades"
+    parity: strict
+    gate: G11
+    req: REQ-TRS-001
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR01_ProviderDistinctFromLibSQL
+    note: "Separação explícita entre libsql:// e turso://"
+  - id: TRS-02
+    category: transport
+    name: "Transporte sem CGO (tursogo-serverless HTTP ou tursogo purego)"
+    parity: strict
+    gate: G11
+    req: REQ-TRS-002
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR02_ZeroCGOTransportAndRejectsGoLibSQL
+    note: "Zero dependência CGO"
+  - id: TRS-03
+    category: ddl
+    name: "Inspeção, diff e apply compatíveis com capacidades da engine Rust"
+    parity: strict
+    gate: G11
+    req: REQ-TRS-003
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR03_CapabilitiesInspectDiffAndApply
+    note: "Declarado via Capabilities do provedor"
+  - id: TRS-04
+    category: sync
+    name: "Turso Sync CDC (Pull obrigatório antes de inspecionar ou migrar)"
+    parity: divergence
+    gate: G11
+    req: REQ-TRS-004
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR04_SyncCDCPullMandatoryAndOfflineBlocked
+    note: "Divergência de segurança: bloqueia aplicação sobre réplica defasada"
+  - id: TRS-05
+    category: security
+    name: "Auth token Turso via env ou arquivo 0600"
+    parity: divergence
+    gate: G11
+    req: REQ-SEC-002
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR05_TokenEnvFile0600AndRedaction
+    note: "Divergência de segurança: proibido em flag CLI"
+  - id: TRS-06
+    category: backup
+    name: "Checklist de PITR Turso (--from-db --timestamp)"
+    parity: strict
+    gate: G11
+    req: REQ-TRS-005
+    status: tested
+    test_ref: pkg/provider/turso/turso_test.go::TestG11_TUR06_PITRChecklistAndNilBackupProvider
+    note: "Procedimento documentado de recuperação"

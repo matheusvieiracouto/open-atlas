@@ -1,0 +1,28 @@
+# mise configuration for developing, testing, and building Stratum locally.
+# See https://mise.jdx.dev/ and docs/guides/instalacao-mise.md
+
+[tools]
+go = "1.26"
+
+[tasks.build]
+description = "Build static local stratum binary (CGO_ENABLED=0)"
+run = "CGO_ENABLED=0 go build -trimpath -o bin/stratum ./cmd/stratum"
+
+[tasks.test]
+description = "Run Go test suite"
+run = "go test -count=1 ./..."
+
+[tasks.test-race]
+description = "Run Go test suite with race detector"
+run = "go test -race -count=1 -p 1 ./..."
+
+[tasks.check]
+description = "Run traceability, public-readiness, skip-allowlist, and license checks"
+run = "make check"
+
+[tasks.docs]
+description = "Regenerate CLI docs, llms.txt, SKILL.md, and compat report"
+run = """
+go generate ./...
+python3 scripts/generate_compat_report.py
+"""

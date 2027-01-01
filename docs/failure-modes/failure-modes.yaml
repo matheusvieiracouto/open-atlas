@@ -1,0 +1,183 @@
+failure_modes:
+  - id: FM-CFG-01
+    title: "Vazamento de segredos em external_schema"
+    severity: high
+    req: REQ-CFG-003
+    task: TASK-G2-02
+    test: TestConfig_ExternalSchemaExtraEnv
+    evidence: docs/specs/config-hcl.md
+  - id: FM-HCL-01
+    title: "Perda silenciosa de view ou trigger durante rebuild SQLite"
+    severity: critical
+    req: REQ-HCL-002
+    task: TASK-G3-03
+    test: TestSchemaHCL_ViewsAndTriggers_G3
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-DIF-01
+    title: "DROP acidental de objeto desconhecido ou tabela virtual"
+    severity: critical
+    req: REQ-DIF-003
+    task: TASK-G2-05
+    test: TestDiff_BlocksUnsupportedObjectsNeverDrops
+    evidence: docs/specs/diff.md
+  - id: FM-PLN-01
+    title: "Drift entre planejamento e aplicação"
+    severity: critical
+    req: REQ-PLN-003
+    task: TASK-G3-05
+    test: TestPlan_AbortOnStateChangeBeforeApply
+    evidence: docs/specs/plan.md
+  - id: FM-PLN-02
+    title: "Campo de ExecutionPlan esquecido fora do PlanHash"
+    severity: high
+    req: REQ-PLN-002
+    task: TASK-G1-02
+    test: TestPlan_HashCoversAllFields
+    evidence: docs/specs/plan.md
+  - id: FM-MIG-01
+    title: "Quebra silenciosa de atlas.sum por CRLF no Windows"
+    severity: high
+    req: REQ-MIG-002
+    task: TASK-G3-01
+    test: TestMigrate_CRLFErrorMessageExplainsLineEndings
+    evidence: poc/outputs/poc09_atlas_sum.txt
+  - id: FM-MIG-02
+    title: "BEGIN/COMMIT/ROLLBACK/SAVEPOINT dentro de arquivo .sql quebrando AtomicTx"
+    severity: critical
+    req: REQ-MIG-003
+    task: TASK-G3-02
+    test: TestMigrate_BlocksManualTxStatementsWithoutLint
+    evidence: poc/outputs/poc10_pgquery_wasm.txt
+  - id: FM-MIG-03
+    title: "Drift falso na alternância Atlas CE <-> Stratum (stratum_revision_steps)"
+    severity: high
+    req: REQ-MIG-004
+    task: TASK-G4a-04
+    test: TestMigrate_AlternatingAtlasCEAndStratum_NoDrift
+    evidence: docs/adr/ADR-008-revision-steps-coexistencia.md
+  - id: FM-LNT-01
+    title: "Falso negativo em detecção de índice sem CONCURRENTLY"
+    severity: high
+    req: REQ-LNT-003
+    task: EPIC-G5-02
+    test: TestLint_PostgresLockConcurrentTxRules_G5
+    evidence: poc/outputs/poc10_pgquery_wasm.txt
+  - id: FM-EXE-01
+    title: "Queda do processo após COMMIT antes de encerrar CLI"
+    severity: critical
+    req: REQ-EXE-002
+    task: TASK-G3-05
+    test: TestExecutor_AtomicTxCommitAndRollback
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: FM-EXE-02
+    title: "Conexão perdida durante COMMIT (estado ambíguo)"
+    severity: critical
+    req: REQ-EXE-002
+    task: EPIC-G7-01
+    test: TestExecutor_CrashDuringCommitReconciliation
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: FM-EXE-03
+    title: "Cleanup abortado por contexto cancelado devolvendo conexão contaminada"
+    severity: high
+    req: REQ-EXE-004
+    task: TASK-G1-04
+    test: TestExecutor_CleanupWithCanceledContextDiscardsOnFail
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-EXE-04
+    title: "CREATE INDEX CONCURRENTLY falhando e deixando índice inválido (indisvalid=false)"
+    severity: high
+    req: REQ-EXE-007
+    task: EPIC-G7-01
+    test: TestExecutor_PGConcurrentIndexTimeoutAndInvalidRecovery
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: FM-DEV-01
+    title: "DevDB apontando para produção via alias localhost/socket/role restrita"
+    severity: critical
+    req: REQ-DEV-003
+    task: TASK-G2-06
+    test: TestDevGuard_PGHostAliasSocketAndRestrictedRoleBlocked
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: FM-DEV-02
+    title: "Objeto global de cluster (ROLE/TABLESPACE) no dev alterando produção no mesmo cluster"
+    severity: critical
+    req: REQ-DEV-003
+    task: TASK-G2-06
+    test: TestDevGuard_PGSameClusterGlobalObjectsBlocked
+    evidence: poc/outputs/poc07_08_postgres.txt
+  - id: FM-DEV-03
+    title: "Limpeza acidental de banco dev com objetos não criados pela ferramenta"
+    severity: critical
+    req: REQ-DEV-001
+    task: TASK-G2-06
+    test: TestDevGuard_PGNonEmptyForeignObjectsBlocked
+    evidence: docs/specs/devdb-guard.md
+  - id: FM-BAK-01
+    title: "File-swap SQLite em WAL com -wal residual anulando restauração"
+    severity: critical
+    req: REQ-BAK-003
+    task: TASK-G4a-03
+    test: TestRestore_SQLiteOnlineBackupAPIWithActiveReader
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-BAK-02
+    title: "Disco cheio durante rebuild SQLite com lock retido (pico 3.06x)"
+    severity: high
+    req: REQ-BAK-002
+    task: TASK-G3-04
+    test: TestBackup_DiskSpacePreflightBlocksWhenLow
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-BAK-03
+    title: "SIGKILL durante backup, rebuild ou restauração SQLite"
+    severity: critical
+    req: REQ-BAK-003
+    task: TASK-G4a-03
+    test: TestRestore_SQLiteSurvivesSIGKILL
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-SEC-01
+    title: "Segredo vazado em ExecutionPlan, DisplaySQL, ReverseSQL ou error_stmt"
+    severity: critical
+    req: REQ-SEC-003
+    task: TASK-G1-05
+    test: TestSecret_DisplayReverseAndErrorStmtRedacted
+    evidence: docs/specs/segredos.md
+  - id: FM-SEC-02
+    title: "Senha em texto puro exposta em log_statement do PostgreSQL"
+    severity: high
+    req: REQ-SEC-004
+    task: EPIC-G6-02
+    test: TestSecret_SCRAMSHA256VerifierValidInPG15And19
+    evidence: docs/specs/segredos.md
+  - id: FM-CLI-01
+    title: "Quebra de scripts de CI por exit code divergente do Atlas"
+    severity: medium
+    req: REQ-CLI-001
+    task: TASK-G1-06
+    test: TestCLI_DefaultExitCodesStrictAtlasParity
+    evidence: docs/adr/ADR-006-exit-codes-paridade.md
+  - id: FM-TST-01
+    title: "Suite verde enganosa causada por t.Skip não autorizado"
+    severity: high
+    req: REQ-TST-003
+    task: TASK-G1-07
+    test: TestCI_SkipAllowlistEnforced
+    evidence: docs/specs/testes.md
+  - id: FM-SQL-01
+    title: "PRAGMA foreign_keys=OFF dentro de transação (no-op silencioso disparando CASCADE)"
+    severity: critical
+    req: REQ-SQL-002
+    task: TASK-G3-03
+    test: TestPOC02_ForeignKeysReadbackProof
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-SQL-02
+    title: "Authorizer bloqueando SQLITE_ATTACH quebrando VACUUM INTO na mesma conexão"
+    severity: high
+    req: REQ-SQL-001
+    task: TASK-G3-04
+    test: TestPOC05_AuthorizerBlockAttachVsVacuumInto
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: FM-D1-01
+    title: "DROP TABLE no Cloudflare D1 disparando ON DELETE CASCADE mesmo com defer_foreign_keys"
+    severity: critical
+    req: REQ-D1-001
+    task: EPIC-G10-01
+    test: TestD1_BlocksRebuildWithForeignKeyCascade
+    evidence: docs/providers/d1.md

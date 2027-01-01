@@ -1,0 +1,39 @@
+>>> GOOS=windows go vet ./...
+>>> GOOS=windows go test -c stratum/cmd/stratum
+?   	stratum/cmd/stratum	[no test files]
+>>> GOOS=windows go test -c stratum/internal/docgen
+?   	stratum/internal/docgen	[no test files]
+>>> GOOS=windows go test -c stratum/pkg/aceite
+>>> GOOS=windows go test -c stratum/pkg/cli
+>>> GOOS=windows go test -c stratum/pkg/diff
+>>> GOOS=windows go test -c stratum/pkg/executor
+>>> GOOS=windows go test -c stratum/pkg/plan
+>>> GOOS=windows go test -c stratum/pkg/provider
+>>> GOOS=windows go test -c stratum/pkg/provider/conformance
+>>> GOOS=windows go test -c stratum/pkg/provider/fake
+>>> GOOS=windows go test -c stratum/pkg/provider/postgres
+>>> GOOS=windows go test -c stratum/pkg/provider/sqlite
+>>> GOOS=windows go test -c stratum/pkg/schema
+?   	stratum/pkg/schema	[no test files]
+>>> GOOS=windows go test -c stratum/pkg/secret
+>>> GOOS=windows go test -c stratum/pkg/sqlcheck
+>>> GOOS=darwin go vet ./...
+>>> GOOS=darwin go test -c stratum/cmd/stratum
+?   	stratum/cmd/stratum	[no test files]
+>>> GOOS=darwin go test -c stratum/internal/docgen
+?   	stratum/internal/docgen	[no test files]
+>>> GOOS=darwin go test -c stratum/pkg/aceite
+>>> GOOS=darwin go test -c stratum/pkg/cli
+>>> GOOS=darwin go test -c stratum/pkg/diff
+>>> GOOS=darwin go test -c stratum/pkg/executor
+>>> GOOS=darwin go test -c stratum/pkg/plan
+>>> GOOS=darwin go test -c stratum/pkg/provider
+>>> GOOS=darwin go test -c stratum/pkg/provider/conformance
+>>> GOOS=darwin go test -c stratum/pkg/provider/fake
+>>> GOOS=darwin go test -c stratum/pkg/provider/postgres
+>>> GOOS=darwin go test -c stratum/pkg/provider/sqlite
+>>> GOOS=darwin go test -c stratum/pkg/schema
+?   	stratum/pkg/schema	[no test files]
+>>> GOOS=darwin go test -c stratum/pkg/secret
+>>> GOOS=darwin go test -c stratum/pkg/sqlcheck
+CROSS_PLATFORM_OK

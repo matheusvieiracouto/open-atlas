@@ -1,0 +1,93 @@
+matrix: libSQL
+title: Matriz de Compatibilidade libSQL
+items:
+  - id: LIB-01
+    category: transport
+    name: "Transporte puro Go Hrana (HTTP e WebSocket sem CGO)"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-001
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB01_HTTPAndWSTransportZeroCGO
+    note: "Zero dependência CGO (HTTP /v2/pipeline e RFC 6455 WebSocket)"
+  - id: LIB-02A
+    category: ddl
+    name: "Inspeção e diff de tabelas libSQL"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB02ABCD_InspectAndDiffTablesIndexesViewsTriggers
+    note: "Tabelas e colunas SQLite via Hrana"
+  - id: LIB-02B
+    category: ddl
+    name: "Inspeção e diff de índices libSQL"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB02ABCD_InspectAndDiffTablesIndexesViewsTriggers
+    note: "Índices SQLite via Hrana"
+  - id: LIB-02C
+    category: ddl
+    name: "Inspeção e diff de views libSQL"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB02ABCD_InspectAndDiffTablesIndexesViewsTriggers
+    note: "Views SQLite via Hrana"
+  - id: LIB-02D
+    category: ddl
+    name: "Inspeção e diff de triggers libSQL"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB02ABCD_InspectAndDiffTablesIndexesViewsTriggers
+    note: "Triggers SQLite via Hrana"
+  - id: LIB-03
+    category: tx
+    name: "Transação remota Hrana e batch atômico"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB03_InteractiveTxAndAtomicBatch
+    note: "Controle de timeout, stream/baton e batch remoto"
+  - id: LIB-04
+    category: lock
+    name: "Lock lógico remoto com TTL (lease)"
+    parity: divergence
+    gate: G9
+    req: REQ-LIB-003
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB04_RemoteLeaseLockTTLAndContention
+    note: "Divergência de segurança: sem flock local disponível"
+  - id: LIB-05
+    category: security
+    name: "Auth token libSQL via env ou arquivo 0600"
+    parity: divergence
+    gate: G9
+    req: REQ-SEC-002
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB05_TokenSecurity0600AndRedaction
+    note: "Divergência de segurança: proibido em flag CLI e URL"
+  - id: LIB-06
+    category: backup
+    name: "Checklist de Turso PITR (--from-db) para libSQL"
+    parity: strict
+    gate: G9
+    req: REQ-LIB-004
+    status: tested
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB06_PITRChecklistAndNoLocalBackup
+    note: "Integração documental com PITR"
+  - id: LIB-90
+    category: replicas
+    name: "Réplicas embarcadas via go-libsql (CGO)"
+    parity: unsupported
+    gate: G9
+    req: REQ-LIB-005
+    status: planned
+    test_ref: pkg/provider/libsql/libsql_test.go::TestG9_LIB90_RejectsEmbeddedReplicasAndGoLibSQL
+    note: "Exige CGO; fora do escopo binário estático puro Go"

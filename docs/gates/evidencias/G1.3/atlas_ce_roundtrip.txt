@@ -1,0 +1,39 @@
+=== RUN   TestAceite_7_AtlasCEBidirectionalHandoff
+=== RUN   TestAceite_7_AtlasCEBidirectionalHandoff/atlas_to_stratum
+    aceite_test.go:760: Atlas CE partial apply output:
+        Migrating to version 20260101000001 (1 migrations in total):
+        
+          -- migrating version 20260101000001
+            -> CREATE TABLE a (id INTEGER PRIMARY KEY);
+            -> CREATE TABLE b (id INTEGER PRIMARY KEY);
+            table b already exists
+        
+          -------------------------
+          -- 1.621738ms
+          -- 1 migration with errors
+          -- 1 sql statement ok, 1 with errors
+        Error: sql/migrate: executing statement "CREATE TABLE b (id INTEGER PRIMARY KEY);" from version "20260101000001": table b already exists
+    aceite_test.go:788: Atlas CE status after Stratum resume:
+        Migration Status: OK
+          -- Current Version: 20260101000001
+          -- Next Version:    Already at latest version
+          -- Executed Files:  1
+          -- Pending Files:   0
+=== RUN   TestAceite_7_AtlasCEBidirectionalHandoff/stratum_to_atlas
+    aceite_test.go:835: Atlas CE resume from Stratum output:
+        Migrating to version 20260101000001 from 20260101000001 (1 migrations in total):
+        
+          -- migrating version 20260101000001
+            -> CREATE TABLE b (id INTEGER PRIMARY KEY);
+            -> CREATE TABLE c (id INTEGER PRIMARY KEY);
+          -- ok (852.253µs)
+        
+          -------------------------
+          -- 1.791536ms
+          -- 1 migration
+          -- 2 sql statements
+--- PASS: TestAceite_7_AtlasCEBidirectionalHandoff (0.09s)
+    --- PASS: TestAceite_7_AtlasCEBidirectionalHandoff/atlas_to_stratum (0.05s)
+    --- PASS: TestAceite_7_AtlasCEBidirectionalHandoff/stratum_to_atlas (0.03s)
+PASS
+ok  	stratum/pkg/aceite	0.089s

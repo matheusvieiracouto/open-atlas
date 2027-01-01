@@ -1,0 +1,744 @@
+matrix: CLI, Config, Migrations e Lint
+title: Matriz CLI, Config HCL, Migrations e Lint
+items:
+- id: CLI-01
+  category: command
+  name: schema inspect
+  parity: strict
+  gate: G2
+  req: REQ-CLI-001
+  status: tested
+  note: Inspeção em HCL, SQL e JSON
+  test_ref: pkg/cli/b4_differential_test.go::TestB4_CLI_InspectAndDiff_FlagsFormatsAndPlannedMessages
+- id: CLI-02
+  category: command
+  name: schema diff
+  parity: strict
+  gate: G2
+  req: REQ-DIF-001
+  status: tested
+  note: Comparação entre dois estados
+  test_ref: pkg/cli/b4_differential_test.go::TestB4_CLI_InspectAndDiff_FlagsFormatsAndPlannedMessages
+- id: CLI-03
+  category: command
+  name: schema apply
+  parity: strict
+  gate: G4b
+  req: REQ-CLI-001
+  status: tested
+  test_ref: pkg/cli/g4b_schema_commands_test.go::TestG4b_SchemaApply_DryRun_ApprovalGuard_PlanHash_Backup_And_Apply
+  note: Aplicação declarativa direta com aprovação e recuperação
+- id: CLI-04
+  category: command
+  name: schema fmt
+  parity: strict
+  gate: G4b
+  req: REQ-HCL-001
+  status: tested
+  note: Formatação canônica HCL
+  test_ref: pkg/cli/schema_fmt_test.go::TestSchemaFmt_FormatsHCLFilesInPlaceAndRejectsInvalidHCL
+- id: CLI-05
+  category: command
+  name: schema clean
+  parity: strict
+  gate: G4b
+  req: REQ-DEV-003
+  status: tested
+  test_ref: pkg/cli/g4b_schema_commands_test.go::TestG4b_SchemaClean_ApprovalGuard_DryRun_And_FKClean
+  note: Limpeza protegida pelo DevDB Guard
+- id: CLI-06
+  category: command
+  name: schema test
+  parity: strict
+  gate: G4b
+  req: REQ-TST-001
+  status: tested
+  test_ref: pkg/cli/g4b_schema_commands_test.go::TestG4b_SchemaTest_HCL_ExecAssertCatch_And_NonSQLiteFailClosed
+  note: Testes declarativos de schema
+- id: CLI-07
+  category: command
+  name: schema plan
+  parity: strict
+  gate: G8
+  req: REQ-PLN-001
+  status: tested
+  note: Geração, gravação (--out) e inspeção verificada (--plan) de ExecutionPlan com PlanHash compatível com schema apply
+  test_ref: pkg/cli/g8_commands_test.go::TestG8_CLI07_SchemaPlanGenerateSaveAndInspect
+- id: CLI-08
+  category: command
+  name: migrate diff
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  note: Gera migration versionada + atualiza atlas.sum
+  test_ref: pkg/cli/migrate_cmd_test.go::TestMigrateDiff_Hash_Validate_EndToEnd
+- id: CLI-09
+  category: command
+  name: migrate apply
+  parity: strict
+  gate: G3
+  req: REQ-MIG-002
+  status: tested
+  note: Execução versionada com tabela atlas_schema_revisions
+  test_ref: pkg/cli/migrate_apply_test.go::TestMigrateStatusAndApply_SQLite_EndToEnd
+- id: CLI-10
+  category: command
+  name: migrate hash
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  note: atlas.sum idêntico byte a byte ao Atlas CE
+  test_ref: pkg/cli/migrate_cmd_test.go::TestMigrateDiff_Hash_Validate_EndToEnd
+- id: CLI-11
+  category: command
+  name: migrate validate
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  note: Validação de integridade + replay em dev database
+  test_ref: pkg/cli/migrate_cmd_test.go::TestMigrateDiff_Hash_Validate_EndToEnd
+- id: CLI-12A
+  category: command
+  name: migrate status
+  parity: strict
+  gate: G4a
+  req: REQ-MIG-002
+  status: tested
+  note: Status de revisões aplicadas e pendentes
+  test_ref: pkg/cli/migrate_apply_test.go::TestMigrateStatusAndApply_SQLite_EndToEnd
+- id: CLI-12B
+  category: command
+  name: migrate drift
+  parity: strict
+  gate: G4a
+  req: REQ-MIG-002
+  status: tested
+  note: Detecção de drift entre banco real e histórico
+  test_ref: pkg/cli/g4a_commands_test.go::TestMigrateDrift_CLI12B
+- id: CLI-12C
+  category: command
+  name: migrate lint
+  parity: strict
+  gate: G4a
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/cli/migrate_lint_test.go::TestMigrateLint_CLI12C_And_ConfigCFG15
+  note: Análise estática de segurança em migrations
+- id: CLI-12D
+  category: command
+  name: migrate test
+  parity: strict
+  gate: G4a
+  req: REQ-TST-001
+  status: tested
+  note: Testes automatizados sobre diretório de migrations
+  test_ref: pkg/cli/g4a_commands_test.go::TestMigrateTest_CLI12D
+- id: CLI-13
+  category: command
+  name: migrate down
+  parity: strict
+  gate: G4b
+  req: REQ-MIG-002
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_MigrateDown_DryRun_ApprovalGuard_Revert_And_RevisionsCleanup
+  note: Reversão controlada de revisões
+- id: CLI-14
+  category: command
+  name: migrate new
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  test_ref: pkg/cli/migrate_cmd_test.go::TestMigrateNew_CLI14
+  note: Criação de arquivo de migration em branco
+- id: CLI-15
+  category: command
+  name: migrate set
+  parity: strict
+  gate: G8
+  req: REQ-MIG-002
+  status: tested
+  note: Marcação atômica de baseline/resolved ou reset em atlas_schema_revisions (SQLite e PostgreSQL)
+  test_ref: pkg/cli/g8_commands_test.go::TestG8_CLI15_MigrateSetBaselineAndReset
+- id: CLI-16
+  category: command
+  name: migrate checkpoint
+  parity: strict
+  gate: G4b
+  req: REQ-MIG-001
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_MigrateCheckpoint_ConsolidatesAndUpdatesSum
+  note: Consolidação de histórico em checkpoint
+- id: CLI-17
+  category: command
+  name: migrate rebase
+  parity: strict
+  gate: G4b
+  req: REQ-MIG-001
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_MigrateRebase_RenamesAndRecalculatesSum
+  note: Reordenação segura de arquivos de migration
+- id: CLI-18
+  category: command
+  name: migrate edit
+  parity: strict
+  gate: G4b
+  req: REQ-MIG-001
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_MigrateEdit_EditorAndSumRecalculation
+  note: Edição de migration com recálculo de atlas.sum
+- id: CLI-19
+  category: command
+  name: migrate rm
+  parity: strict
+  gate: G4b
+  req: REQ-MIG-001
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_MigrateRm_BlocksApplied_RemovesUnapplied_And_UpdatesSum
+  note: Remoção de migration não aplicada com recálculo de hash
+- id: CLI-19B
+  category: command
+  name: migrate import
+  parity: strict
+  gate: G8
+  req: REQ-MIG-005
+  status: tested
+  note: Importação de Flyway, Goose, golang-migrate e Prisma com geração de atlas.sum e validação
+  test_ref: pkg/cli/g8_commands_test.go::TestG8_CLI19B_MigrateImportAllFormats
+- id: CLI-19C
+  category: command
+  name: restore
+  parity: extension
+  gate: G4a
+  req: REQ-BAK-002
+  status: tested
+  note: 'Extensão aditiva local: restauração SQLite via Online Backup API'
+  test_ref: pkg/cli/g4a_commands_test.go::TestRestore_CLI19C
+- id: CLI-19D
+  category: command
+  name: version
+  parity: strict
+  gate: G1
+  req: REQ-CLI-001
+  status: tested
+  note: Versão do binário e build metadata
+  test_ref: pkg/cli/cli_test.go::TestCLI_VersionCommand
+- id: CLI-20A
+  category: flag
+  name: --config (-c)
+  parity: strict
+  gate: G2
+  req: REQ-CFG-001
+  status: tested
+  note: Caminho do arquivo atlas.hcl ou stratum.hcl
+  test_ref: pkg/cli/g21_item5_atlas_usage_test.go::TestG21_Item5_CommonAtlasUsageWorks
+- id: CLI-20B
+  category: flag
+  name: --env
+  parity: strict
+  gate: G2
+  req: REQ-CFG-001
+  status: tested
+  note: Seleção do bloco env no arquivo HCL
+  test_ref: pkg/cli/g21_item5_atlas_usage_test.go::TestG21_Item5_CommonAtlasUsageWorks
+- id: CLI-20C
+  category: flag
+  name: --var
+  parity: strict
+  gate: G2
+  req: REQ-CFG-001
+  status: tested
+  note: Passagem de variável HCL via CLI
+  test_ref: pkg/cli/g21_item5_atlas_usage_test.go::TestG21_Item5_CommonAtlasUsageWorks
+- id: CLI-20D
+  category: flag
+  name: --url (-u)
+  parity: strict
+  gate: G1
+  req: REQ-CLI-001
+  status: tested
+  note: URL do banco alvo (sqlite://, sqlite3://, postgres://, postgresql://, libsql://,
+    d1://, turso://, file://; rejeita esquemas cloud)
+  test_ref: pkg/cli/b4_differential_test.go::TestB4_CLI_InspectAndDiff_FlagsFormatsAndPlannedMessages
+- id: CLI-20E
+  category: flag
+  name: --dev-url
+  parity: strict
+  gate: G2
+  req: REQ-DEV-001
+  status: tested
+  note: URL do dev database descartável
+  test_ref: pkg/devdb/devdb_test.go::TestB5_DevURLSafetyGuard
+- id: CLI-20F
+  category: flag
+  name: --dir
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  note: Diretório de migrations
+  test_ref: pkg/cli/migrate_cmd_test.go::TestMigrateDiff_Hash_Validate_EndToEnd
+- id: CLI-20G
+  category: flag
+  name: --format
+  parity: strict
+  gate: G2
+  req: REQ-CLI-001
+  status: tested
+  note: Formatação Go template ou JSON da saída
+  test_ref: pkg/cli/b4_differential_test.go::TestB4_CLI_InspectAndDiff_FlagsFormatsAndPlannedMessages
+- id: CLI-20H
+  category: flag
+  name: --dry-run
+  parity: strict
+  gate: G3
+  req: REQ-PLN-001
+  status: tested
+  note: Exibe plano sem aplicar mudanças
+  test_ref: pkg/cli/migrate_apply_test.go::TestMigrateStatusAndApply_SQLite_EndToEnd
+- id: CLI-20I
+  category: flag
+  name: --auto-approve
+  parity: strict
+  gate: G3
+  req: REQ-PLN-003
+  status: tested
+  test_ref: pkg/cli/g4b_schema_commands_test.go::TestG4b_SchemaApply_DryRun_ApprovalGuard_PlanHash_Backup_And_Apply
+  note: Aplica sem prompt interativo
+- id: CLI-20J
+  category: flag
+  name: --expect-plan-hash
+  parity: extension
+  gate: G1
+  req: REQ-PLN-003
+  status: tested
+  test_ref: pkg/cli/migrate_apply_test.go::TestMigrateApply_ExpectPlanHash_CLI20J
+  note: Extensão aditiva de segurança para CI (valida PlanHash antes de mutar o banco; ExitSafetyBlock=4 em divergência)
+- id: CLI-20K
+  category: flag
+  name: --detailed-exit-codes
+  parity: extension
+  gate: G1
+  req: REQ-CLI-002
+  status: tested
+  note: Extensão opt-in para códigos 2, 3 e 4 (padrão é 0 e 1 Atlas)
+  test_ref: pkg/cli/cli_test.go::TestCLI_ExitCodesDefaultAndDetailed
+- id: CLI-20L
+  category: flag
+  name: --allow-attach
+  parity: extension
+  gate: G3
+  req: REQ-SQL-004
+  status: tested
+  note: Extensão opt-in para liberar SQLITE_ATTACH em Conn1
+  test_ref: pkg/cli/migrate_allow_attach_test.go::TestMigrateApply_AllowAttach_CLI20L
+- id: CLI-90A
+  category: cloud
+  name: login
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-90B
+  category: cloud
+  name: logout
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-90C
+  category: cloud
+  name: whoami
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-91A
+  category: cloud
+  name: schema push
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-91B
+  category: cloud
+  name: migrate push
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-92
+  category: cloud
+  name: atlas:// URL scheme
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; rejeitado explicitamente
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-93A
+  category: cloud
+  name: registry
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; retorna erro claro
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CLI-93B
+  category: cloud
+  name: data "remote_dir"
+  parity: unsupported
+  gate: G1
+  req: REQ-CLI-003
+  status: tested
+  note: Fora de escopo 100% local; rejeitado explicitamente
+  test_ref: pkg/cli/cli_test.go::TestCLI_OutOfScopeCloudCommandsAndSchemesRejected
+- id: CFG-07A
+  category: hcl_func
+  name: getenv()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  note: Leitura de variável de ambiente em HCL
+  test_ref: pkg/config/config_test.go::TestB3_AtlasHCL_FullFeatures
+- id: CFG-07B
+  category: hcl_func
+  name: file()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  note: Leitura de arquivo local em HCL
+  test_ref: pkg/config/config_test.go::TestB3_AtlasHCL_FullFeatures
+- id: CFG-07C
+  category: hcl_func
+  name: fileset()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Expansão glob determinística ordenada
+- id: CFG-07D
+  category: hcl_func
+  name: urlescape()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Escape de componentes de URL
+- id: CFG-07E
+  category: hcl_func
+  name: urlsetpath()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Substituição de path em URL
+- id: CFG-07F
+  category: hcl_func
+  name: jsondecode()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Decodificação JSON em HCL
+- id: CFG-07G
+  category: hcl_func
+  name: yamldecode()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_YAMLDecode_CFG07G
+  note: Decodificação YAML em HCL
+- id: CFG-07H
+  category: hcl_func
+  name: merge()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Fusão de mapas em HCL
+- id: CFG-07I
+  category: hcl_func
+  name: concat()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Concatenação de listas em HCL
+- id: CFG-07J
+  category: hcl_func
+  name: split()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Separação de string por delimitador em HCL
+- id: CFG-07K
+  category: hcl_func
+  name: join()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Junção de lista em string em HCL
+- id: CFG-07L
+  category: hcl_func
+  name: format()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Formatação printf de string em HCL
+- id: CFG-07M
+  category: hcl_func
+  name: coalesce()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Retorna primeiro valor não nulo em HCL
+- id: CFG-07N
+  category: hcl_func
+  name: try()
+  parity: strict
+  gate: G2
+  req: REQ-CFG-002
+  status: tested
+  test_ref: pkg/config/funcs_test.go::TestHCLFunctions_CFG07
+  note: Avalia expressões HCL com fallback em erro
+- id: CFG-15
+  category: config_block
+  name: lint { ... } block
+  parity: strict
+  gate: G3
+  req: REQ-CFG-005
+  status: tested
+  test_ref: pkg/cli/migrate_lint_test.go::TestMigrateLint_CLI12C_And_ConfigCFG15
+  note: Configuração de severidade de regras de lint
+- id: CFG-16
+  category: config_block
+  name: data "external_schema"
+  parity: strict
+  gate: G2
+  req: REQ-CFG-003
+  status: tested
+  note: Execução de ORM externo (Prisma, GORM, Drizzle, SQLAlchemy) com allowlist
+    de env
+  test_ref: pkg/config/config_test.go::TestB3_AtlasHCL_FullFeatures
+- id: CFG-17
+  category: config_block
+  name: docker:// dev URL
+  parity: strict
+  gate: G5
+  req: REQ-CFG-006
+  status: tested
+  test_ref: pkg/devdb/docker_devdb_test.go::TestG5_CFG17_DockerDevURL
+  note: Opcional no G5; Docker ou Podman
+- id: MIG-11
+  category: directive
+  name: -- atlas:txmode none
+  parity: strict
+  gate: G3
+  req: REQ-MIG-003
+  status: tested
+  note: Execução statement-a-statement fora de transação
+  test_ref: pkg/cli/migrate_apply_test.go::TestMigrateStatusAndApply_SQLite_EndToEnd
+- id: MIG-12
+  category: directive
+  name: -- atlas:nolint
+  parity: strict
+  gate: G3
+  req: REQ-LNT-003
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Supressão por código de regra
+- id: MIG-13
+  category: directive
+  name: -- atlas:sum ignore
+  parity: strict
+  gate: G3
+  req: REQ-MIG-001
+  status: tested
+  note: Exclusão do cálculo do atlas.sum
+  test_ref: pkg/migdir/dir_test.go::TestHashFile_RoundTrip_And_IgnoreDirective
+- id: MIG-14
+  category: directive
+  name: -- atlas:pos
+  parity: strict
+  gate: G2
+  req: REQ-MIG-004
+  status: tested
+  test_ref: pkg/migdir/pos_test.go::TestAtlasPos_MIG14
+  note: Formato canônico ariga/atlas-provider-* validado
+- id: MIG-15
+  category: directive
+  name: Bloqueio de controle manual de transação SQL
+  parity: divergence
+  gate: G3
+  req: REQ-MIG-003
+  status: tested
+  note: 'Divergência de segurança: bloqueia BEGIN, COMMIT, ROLLBACK e SAVEPOINT mesmo
+    sem lint'
+  test_ref: pkg/migdir/dir_test.go::TestValidateDir_MIG15
+- id: LNT-01
+  category: lint_rule
+  name: DS101 (DROP SCHEMA)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Destrutiva
+- id: LNT-02
+  category: lint_rule
+  name: DS102 (DROP TABLE)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Destrutiva
+- id: LNT-03
+  category: lint_rule
+  name: DS103 (DROP COLUMN)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Destrutiva
+- id: LNT-04A
+  category: lint_rule
+  name: DS104 (DROP VIEW)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Destrutiva de view
+- id: LNT-04B
+  category: lint_rule
+  name: DS104 (DROP TRIGGER)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Destrutiva de trigger
+- id: LNT-05A
+  category: lint_rule
+  name: DD101 (ADD NOT NULL sem default)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Dependente de dados
+- id: LNT-05B
+  category: lint_rule
+  name: DD102 (ADD UNIQUE INDEX em tabela existente)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Dependente de dados
+- id: LNT-05C
+  category: lint_rule
+  name: DD103 (Conversão de tipo com perda)
+  parity: strict
+  gate: G3
+  req: REQ-LNT-001
+  status: tested
+  test_ref: pkg/lint/lint_test.go::TestLint_DestructiveAndDataDependent_G3
+  note: Dependente de dados
+- id: LNT-06A
+  category: lint_rule
+  name: PG101 (INDEX sem CONCURRENTLY)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG101_IndexWithoutConcurrently
+  note: Lock de escrita em PostgreSQL
+- id: LNT-06B
+  category: lint_rule
+  name: PG102 (ADD CONSTRAINT sem NOT VALID)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG102_AddConstraintWithoutNotValid
+  note: AccessExclusiveLock em PostgreSQL
+- id: LNT-06C
+  category: lint_rule
+  name: PG103 (ALTER COLUMN TYPE com rewrite)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG103_AlterColumnTypeRewrite
+  note: Table rewrite em PostgreSQL
+- id: LNT-07A
+  category: lint_rule
+  name: PG104 (Ausência de lock_timeout)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG104_MissingLockTimeout
+  note: Risco de fila de locks
+- id: LNT-07B
+  category: lint_rule
+  name: PG105 (Mistura tx e non-tx sem txmode none)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG105_NonTxWithoutTxModeNone
+  note: Erro de transação em PostgreSQL
+- id: LNT-08
+  category: lint_rule
+  name: PG106 (ADD COLUMN NOT NULL default volátil)
+  parity: strict
+  gate: G5
+  req: REQ-LNT-002
+  status: tested
+  test_ref: pkg/lint/pg_rules_test.go::TestG5_PG106_VolatileNotNullDefault
+  note: Reescrita de tabela em PostgreSQL
+- id: LNT-09
+  category: lint_rule
+  name: Custom HCL lint rules
+  parity: strict
+  gate: G4b
+  req: REQ-LNT-004
+  status: tested
+  test_ref: pkg/cli/g4b_migrate_lifecycle_test.go::TestG4b_CustomHCLLintRules_LNT09_ErrorWarningAndNolint
+  note: Regras declarativas customizadas em HCL

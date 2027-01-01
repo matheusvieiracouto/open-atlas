@@ -1,0 +1,16 @@
+=== RUN   TestPostgresProvider_G1MinimalRealFlow
+    postgres_test.go:45: PostgreSQL engine=postgres version=19.0 (Debian 19.0-2.pgdg12+1) dbID=pg:7724756075100013103:oid:5 clusterID=7724756075100013103
+--- PASS: TestPostgresProvider_G1MinimalRealFlow (0.28s)
+=== RUN   TestG12_PG_IsEmptyForDevWithDomainAndCompositeType
+--- PASS: TestG12_PG_IsEmptyForDevWithDomainAndCompositeType (0.02s)
+=== RUN   TestG12_PG_AllSchemaAndGeneratedIdentityInspect
+--- PASS: TestG12_PG_AllSchemaAndGeneratedIdentityInspect (0.02s)
+=== RUN   TestG12_PG_AcquireTimeoutAndReadOnly
+    postgres_test.go:266: s2 Acquire blocked/timed out in 304.854312ms: postgres: advisory lock "g12-timeout-lock" timeout after 300ms
+--- PASS: TestG12_PG_AcquireTimeoutAndReadOnly (0.32s)
+=== RUN   TestG12_PG_RecordFailureZeroRows
+--- PASS: TestG12_PG_RecordFailureZeroRows (0.02s)
+=== RUN   TestG12_PG_RejectSQLInjectionInType
+--- PASS: TestG12_PG_RejectSQLInjectionInType (0.00s)
+PASS
+ok  	stratum/pkg/provider/postgres	1.680s

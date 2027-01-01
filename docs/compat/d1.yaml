@@ -1,0 +1,93 @@
+matrix: Cloudflare D1
+title: Matriz de Compatibilidade Cloudflare D1
+items:
+  - id: D1-01A
+    category: transport
+    name: "Cliente HTTP REST API v4 (/d1/database/{id}/query)"
+    parity: strict
+    gate: G10
+    req: REQ-D1-001
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D101A_ParseDSNAndQueryEnvelopeRetry429
+    note: "Execução de queries individuais via API v4"
+  - id: D1-01B
+    category: transport
+    name: "Execução batch HTTP no D1"
+    parity: strict
+    gate: G10
+    req: REQ-D1-001
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D101B_BatchAtomicAndRollback
+    note: "Envio em lote respeitando limites da API"
+  - id: D1-02
+    category: safety
+    name: "Bloqueio de rebuild quando há FK ON DELETE CASCADE"
+    parity: divergence
+    gate: G10
+    req: REQ-D1-002
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D102_RebuildBlockedOnCascadeIncomingAndOutgoing
+    note: "Divergência de segurança: PRAGMA defer_foreign_keys não impede cascata no DROP TABLE"
+  - id: D1-03
+    category: limits
+    name: "Validação estática de limites D1 (100KB, 100 cols, 100 params, 30s)"
+    parity: divergence
+    gate: G10
+    req: REQ-D1-002
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D103_StaticLimitsBlockedBeforeAPI
+    note: "Divergência de segurança: bloqueia localmente antes da API"
+  - id: D1-04A
+    category: compat
+    name: "Exclusão automática da tabela interna _cf_KV"
+    parity: strict
+    gate: G10
+    req: REQ-D1-003
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D104AB_ExcludesInternalCfKVAndD1Migrations
+    note: "Ignorada no diff e inspect"
+  - id: D1-04B
+    category: compat
+    name: "Exclusão automática da tabela interna d1_migrations"
+    parity: strict
+    gate: G10
+    req: REQ-D1-003
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D104AB_ExcludesInternalCfKVAndD1Migrations
+    note: "Ignorada no diff e inspect"
+  - id: D1-05
+    category: compat
+    name: "Coexistência Wrangler (--export-wrangler)"
+    parity: strict
+    gate: G10
+    req: REQ-D1-003
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D105_ExportWranglerMigrations
+    note: "Exportação para ./migrations/*.sql"
+  - id: D1-06
+    category: backup
+    name: "Registro de bookmark Time Travel com aviso de restore destrutivo"
+    parity: extension
+    gate: G10
+    req: REQ-D1-004
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D106_TimeTravelBookmarkAuditAndWarning
+    note: "Extensão aditiva: registra bookmark (7d Free, 30d Paid, 10 restores em 10min)"
+  - id: D1-07
+    category: security
+    name: "CLOUDFLARE_API_TOKEN via env ou arquivo 0600"
+    parity: divergence
+    gate: G10
+    req: REQ-SEC-002
+    status: tested
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D107_TokenSecurity0600AndRedaction
+    note: "Divergência de segurança: proibido em flag CLI"
+  - id: D1-90
+    category: tx
+    name: "Transações interativas SQL no D1 (BEGIN, COMMIT, SAVEPOINT)"
+    parity: unsupported
+    gate: G10
+    req: REQ-D1-001
+    status: planned
+    test_ref: pkg/provider/d1/d1_test.go::TestG10_D190_RejectsInteractiveTransactions
+    note: "Limitação nativa do Cloudflare D1"

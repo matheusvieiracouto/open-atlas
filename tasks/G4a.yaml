@@ -1,0 +1,27 @@
+gate: G4a
+title: "Gate 4a — SQLite Usável em Produção (Lint, Drift, Test, Restore e Coexistência Atlas)"
+tasks:
+  - id: TASK-G4a-01
+    title: "Implementar migrate lint (--latest, --git-base, --format) e pre-checks antes de migrate apply"
+    pr_size: M
+    reqs: [REQ-LNT-002]
+    tests: [TestLint_MigrateLintCLIAndPreChecks_G4a]
+    evidence: docs/specs/lint-e-checagens.md
+  - id: TASK-G4a-02
+    title: "Implementar migrate status, migrate drift (exit 1 em drift) e migrate test (txtar + assert)"
+    pr_size: L
+    reqs: [REQ-LNT-002]
+    tests: [TestLint_MigrateDriftExitCodes_G4a, TestLint_MigrateTestTxtarAndAssert_G4a]
+    evidence: docs/specs/lint-e-checagens.md
+  - id: TASK-G4a-03
+    title: "Implementar comando restore SQLite usando Online Backup API (NewRestore) com testes de leitor ativo e SIGKILL"
+    pr_size: M
+    reqs: [REQ-BAK-003]
+    tests: [TestRestore_SQLiteOnlineBackupAPIWithActiveReader, TestRestore_SQLiteSurvivesSIGKILL]
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: TASK-G4a-04
+    title: "Provar coexistência e alternância Atlas CE <-> Stratum sem drift no mesmo projeto SQLite (stratum_revision_steps sidecar)"
+    pr_size: S
+    reqs: [REQ-MIG-004]
+    tests: [TestMigrate_AlternatingAtlasCEAndStratum_NoDrift]
+    evidence: docs/adr/ADR-008-revision-steps-coexistencia.md

@@ -1,0 +1,60 @@
+version: 2
+
+project_name: stratum
+
+before:
+  hooks:
+    - go mod tidy
+    - go generate ./...
+
+builds:
+  - id: stratum
+    main: ./cmd/stratum
+    binary: stratum
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X stratum/pkg/cli.Version={{.Version}}
+
+archives:
+  - id: default
+    builds:
+      - stratum
+    # Naming matches mise's github: backend autodetection (no extra options needed):
+    # stratum_<version>_<os>_<arch>.tar.gz (and .zip on Windows).
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+    files:
+      - LICENSE
+      - NOTICE
+      - README.md
+      - src: skills/stratum/SKILL.md
+        dst: skills/stratum
+
+checksum:
+  name_template: "checksums.txt"
+  algorithm: sha256
+
+release:
+  prerelease: auto
+  draft: false
+
+changelog:
+  sort: asc
+  filters:
+    exclude:
+      - "^docs:"
+      - "^test:"
+      - "^chore:"

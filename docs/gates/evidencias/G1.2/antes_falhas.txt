@@ -1,0 +1,67 @@
+=== BASE COMMIT ===
+8728804f7d173b2b1ce5e5d91eab5239d9f7ca89
+=== A1: GOOS=windows go vet ./... ===
+# stratum/pkg/provider/sqlite
+# [stratum/pkg/provider/sqlite]
+vet: pkg/provider/sqlite/sqlite.go:333:39: undefined: syscall.Stat_t
+=== A1: GOOS=darwin go vet ./... ===
+=== A14: check_public.py leak test on temp folder ===
+OK: working tree clean (no public-readiness leaks detected).
+exit=0
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/unique_index
+    g1_2_repro_test.go:63: case unique_index: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/foreign_key
+    g1_2_repro_test.go:63: case foreign_key: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/primary_key
+    g1_2_repro_test.go:63: case primary_key: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/check
+    g1_2_repro_test.go:63: case check: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/trigger
+    g1_2_repro_test.go:63: case trigger: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/view
+    g1_2_repro_test.go:63: case view: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/collation
+    g1_2_repro_test.go:63: case collation: Compare returned 0 changes and nil error (silent diff omission!)
+=== RUN   TestG12_A2_CompareDetectsAllTableObjects/generated
+    g1_2_repro_test.go:63: case generated: Compare returned 0 changes and nil error (silent diff omission!)
+--- FAIL: TestG12_A2_CompareDetectsAllTableObjects (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/unique_index (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/foreign_key (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/primary_key (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/check (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/trigger (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/view (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/collation (0.00s)
+    --- FAIL: TestG12_A2_CompareDetectsAllTableObjects/generated (0.00s)
+FAIL
+FAIL	stratum/pkg/diff	0.003s
+=== RUN   TestG12_A4_StrictAndGeneratedInspection
+    g1_2_repro_test.go:43: A4: table 'children' with ON DELETE RESTRICT was falsely flagged as STRICT!
+--- FAIL: TestG12_A4_StrictAndGeneratedInspection (0.00s)
+=== RUN   TestG12_A6_RejectSQLInjectionInTypeAndDefault
+    g1_2_repro_test.go:65: A6: expected error for SQL injection in Column.Type, got nil
+--- FAIL: TestG12_A6_RejectSQLInjectionInTypeAndDefault (0.00s)
+=== RUN   TestG12_A7_ReadOnlyLockAndRealPath
+    g1_2_repro_test.go:108: A7: ReadOnly session acquired lock without error!
+--- FAIL: TestG12_A7_ReadOnlyLockAndRealPath (0.00s)
+=== RUN   TestG12_A13_OpenOptionsNotSilentlyIgnored
+    g1_2_repro_test.go:119: A13: SQLite silently ignored RevisionStepsMode="schema"
+--- FAIL: TestG12_A13_OpenOptionsNotSilentlyIgnored (0.00s)
+=== RUN   TestG12_A9_RevisionStoreErrorsAndPartialHashFormat
+    g1_2_repro_test.go:137: A9: RecordFailure on nonexistent version returned nil instead of error
+--- FAIL: TestG12_A9_RevisionStoreErrorsAndPartialHashFormat (0.00s)
+FAIL
+FAIL	stratum/pkg/provider/sqlite	0.007s
+=== RUN   TestG12_A11_RejectUnverifiedClusterID
+    g1_2_repro_test.go:20: A11: Approve accepted unverified-cluster DatabaseID!
+--- FAIL: TestG12_A11_RejectUnverifiedClusterID (0.00s)
+FAIL
+FAIL	stratum/pkg/plan	0.013s
+=== RUN   TestG12_A12_PositionalURLSecretsRejected
+    g1_2_repro_test.go:17: A12: expected error for positional secret args [migrate apply libsql://host.example?authToken=SUPERSECRET], got nil
+    g1_2_repro_test.go:17: A12: expected error for positional secret args [schema inspect postgres://admin:SUPERSECRET@host/db], got nil
+--- FAIL: TestG12_A12_PositionalURLSecretsRejected (0.00s)
+FAIL
+FAIL	stratum/pkg/secret	0.003s
+FAIL

@@ -1,0 +1,311 @@
+matrix: PostgreSQL
+title: Matriz de Compatibilidade PostgreSQL (15 a 19; 14 opcional)
+items:
+- id: PG-01A
+  category: ddl
+  name: Schemas PostgreSQL
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  test_ref: pkg/provider/postgres/g5_features_test.go::TestG5_PG01A_SchemasCreateAndDrop
+  note: CREATE e DROP SCHEMA
+- id: PG-01B
+  category: ddl
+  name: Tabelas e colunas PostgreSQL
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  note: CREATE, ALTER e DROP TABLE e colunas
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-01C
+  category: ddl
+  name: PRIMARY KEY PostgreSQL
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  note: Chave primária (inspeção, DDL e diff testados em PG live)
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-01D
+  category: ddl
+  name: FOREIGN KEY PostgreSQL
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  note: Chaves estrangeiras (inspeção, DDL e diff testados em PG live; NOT VALID em
+    evolução)
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-01E
+  category: ddl
+  name: CHECK constraint PostgreSQL
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  note: Restrições CHECK (inspeção, DDL e diff testados em PG live)
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-01F
+  category: ddl
+  name: Índices PostgreSQL (B-Tree, GIN, GiST, parcial, expressão)
+  parity: strict
+  gate: G5
+  req: REQ-PG-001
+  status: tested
+  test_ref: pkg/provider/postgres/g5_features_test.go::TestG5_PG01F_AdvancedIndexesInspectAndDiff
+  note: Inspeção e diff de índices
+- id: PG-02
+  category: safety
+  name: DevDB Guard com advisory lock cruzado
+  parity: divergence
+  gate: G5
+  req: REQ-DEV-001
+  status: tested
+  note: 'Divergência de segurança: bloqueia aliases, sockets, PgBouncer e dev não
+    vazio (POC 7)'
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-03
+  category: safety
+  name: DevDB Guard em cluster separado para objetos globais
+  parity: divergence
+  gate: G5
+  req: REQ-DEV-002
+  status: tested
+  note: 'Divergência de segurança: aviso PG-03 de mesmo cluster verificado em PG live
+    (POC 7)'
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-04
+  category: safety
+  name: Bloqueio de PgBouncer transaction pooling em lock de sessão
+  parity: divergence
+  gate: G5
+  req: REQ-PG-002
+  status: tested
+  test_ref: pkg/provider/postgres/g5_features_test.go::TestG5_PG04_BlockPgBouncerTransactionPoolingOnSessionLock
+  note: 'Divergência de segurança: provado em POC 7 com PgBouncer 1.26.2'
+- id: PG-05A
+  category: ddl
+  name: CREATE INDEX CONCURRENTLY com statement_timeout seguro
+  parity: strict
+  gate: G5
+  req: REQ-PG-003
+  status: tested
+  note: Provado em POC 8 Parte C (PG 15 e PG 19)
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-05B
+  category: ddl
+  name: DROP INDEX CONCURRENTLY
+  parity: strict
+  gate: G5
+  req: REQ-PG-003
+  status: tested
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+  note: Remoção não bloqueante fora de transação
+- id: PG-06
+  category: recovery
+  name: Detecção e bloqueio de índice inválido (indisvalid=false)
+  parity: divergence
+  gate: G7
+  req: REQ-PG-003
+  status: tested
+  note: 'Divergência de segurança: detecção fail-closed de indisvalid=false via InspectSchema
+    (POC 8 Parte A)'
+  test_ref: pkg/cli/postgres_cli_test.go::TestPostgresCLI_InspectDiffMigrateAndGuards
+- id: PG-07
+  category: recovery
+  name: Reconciliação pós-queda durante e após COMMIT (AtomicTx)
+  parity: strict
+  gate: G7
+  req: REQ-EXE-005
+  status: tested
+  note: Reconciliação transparente sobre atlas_schema_revisions em queda durante e antes do COMMIT (proxy TCP ao vivo PG 19)
+  test_ref: pkg/provider/postgres/g7_reconcile_pg_test.go::TestG7_PG07_PostCrashReconciliationDuringAndAfterCommit
+- id: PG-08A
+  category: ddl
+  name: Tipos ENUM PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP TYPE AS ENUM com inspeção, diff idempotente e guarda destrutiva
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG08A_EnumRoundTripAndDrop
+- id: PG-08B
+  category: ddl
+  name: ALTER TYPE ADD VALUE
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: ALTER TYPE ADD VALUE IF NOT EXISTS (append e BEFORE) isolado em TxModeNone para evitar SQLSTATE 55P04
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG08B_EnumAlterAddValue
+- id: PG-09A
+  category: ddl
+  name: Views PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP VIEW com inspeção pg_get_viewdef, exclusão de _RETURN e fail-closed em view_options
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09A_ViewRoundTripAndDrop
+- id: PG-09B
+  category: ddl
+  name: Materialized views PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP MATERIALIZED VIEW com índices in-place (sem DROP MV ao alterar índice)
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09B_MaterializedViewRoundTripAndDrop
+- id: PG-09C
+  category: ddl
+  name: Triggers PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP TRIGGER em tabelas com inspeção pg_get_triggerdef, guarda destrutiva e fail-closed em triggers desabilitados
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09C_TriggerRoundTripAndDrop
+- id: PG-09D
+  category: ddl
+  name: Functions PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP FUNCTION com inspeção pg_get_functiondef, normalização de assinatura e validação SQL
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09D_FunctionRoundTripAndDrop
+- id: PG-09E
+  category: ddl
+  name: Procedures PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE e DROP PROCEDURE com inspeção pg_get_functiondef, validação SQL e execução CALL comprovada
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09E_ProcedureRoundTripAndDrop
+- id: PG-09F
+  category: ddl
+  name: Sequences PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE, ALTER in-place (preservando estado) e DROP SEQUENCE com fail-closed em sequences não-bigint
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG09F_SequenceRoundTripAndDrop
+- id: PG-10A
+  category: ddl
+  name: Extensions PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE, ALTER UPDATE e DROP EXTENSION com absorção limpa de objetos deptype='e' do schema
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG10A_ExtensionRoundTripAndDrop
+- id: PG-10B
+  category: ddl
+  name: Tabelas particionadas PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: CREATE TABLE ... PARTITION BY RANGE/LIST/HASH com inspeção pg_partitioned_table e fail-closed em partições filhas
+  test_ref: pkg/provider/postgres/g6_features_test.go::TestG6_PG10B_PartitionedTableRoundTripAndDrop
+- id: PG-10C
+  category: ddl
+  name: Row-Level Security (RLS) PostgreSQL
+  parity: strict
+  gate: G6
+  req: REQ-PG-004
+  status: tested
+  note: ENABLE/DISABLE ROW LEVEL SECURITY e CREATE/DROP POLICY (PERMISSIVE/RESTRICTIVE, USING/WITH CHECK) com fail-closed em FORCE RLS
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG10C_RLSAndPoliciesRoundTripAndDrop
+- id: PG-11
+  category: security
+  name: CREATE e ALTER ROLE com verificador SCRAM-SHA-256 (RFC 5803)
+  parity: divergence
+  gate: G6
+  req: REQ-SEC-004
+  status: tested
+  note: 'Divergência de segurança: verificador SCRAM-SHA-256 (RFC 5803) calculado localmente em Go sem senha em texto puro na rede, SQL ou log_statement'
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG11_RoleSCRAMSHA256VerifierAndLiveAuth
+- id: PG-12A
+  category: pg18
+  name: PG 18 GENERATED VIRTUAL
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Colunas geradas VIRTUAL (PG 18+) e STORED com inspeção, SET EXPRESSION AS e guarda de versão PG 18+
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG12A_GeneratedVirtualAndStoredRoundTrip
+- id: PG-12B
+  category: pg18
+  name: PG 18 named NOT NULL
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Constraints NOT NULL nomeadas do PG 18+ (CREATE/ALTER/DROP) com fail-closed em NO INHERIT e guarda de versão
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG12B_NamedNotNullConstraintRoundTrip
+- id: PG-12C
+  category: pg18
+  name: PG 18 use_scram_passthrough
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Detecção em Identity/pg_foreign_server e suporte ADD/SET use_scram_passthrough com guarda PG 18+
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG12C_SCRAMPassthroughDetectionAndSupport
+- id: PG-13A
+  category: pg19
+  name: PG 19 REPACK CONCURRENTLY
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Operação REPACK (CONCURRENTLY) com USING INDEX, TxModeNone, guarda statement_timeout e versão PG 19+
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG13A_RepackConcurrentlyLivePG19
+- id: PG-13B
+  category: pg19
+  name: PG 19 ALTER CONSTRAINT ENFORCED
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Inspeção conenforced e alternância in-place ENFORCED/NOT ENFORCED em FKs e CHECKs com guarda PG 18+
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG13B_AlterConstraintEnforcedAndNotEnforced
+- id: PG-13C
+  category: pg19
+  name: PG 19 forward Foreign Keys
+  parity: strict
+  gate: G6
+  req: REQ-PG-005
+  status: tested
+  note: Diferimento de ADD FOREIGN KEY para suportar forward FKs, ciclos e FKs existing->new em um único plano
+  test_ref: pkg/provider/postgres/g6_pg18_19_test.go::TestG6_PG13C_ForwardForeignKeysLivePG19
+- id: PG-14
+  category: compat
+  name: Alternância Atlas CE e Stratum sem drift (PG 15-19)
+  parity: strict
+  gate: G7
+  req: REQ-MIG-002
+  status: tested
+  note: Testes cruzados com binário Atlas CE
+  test_ref: pkg/provider/postgres/a5_revisions_pg_test.go::TestA5_BidirectionalAtlasCEPostgres
+- id: PG-90A
+  category: legacy
+  name: PostgreSQL 12 (EOL)
+  parity: unsupported
+  gate: G5
+  req: REQ-PG-001
+  status: planned
+  note: Removido por decisão do Gate 0
+- id: PG-90B
+  category: legacy
+  name: PostgreSQL 13 (EOL)
+  parity: unsupported
+  gate: G5
+  req: REQ-PG-001
+  status: planned
+  note: Removido por decisão do Gate 0

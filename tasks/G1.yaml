@@ -1,0 +1,45 @@
+gate: G1
+title: "Gate 1 — Contratos Provados em SQLite e PostgreSQL Reais + Fundações"
+tasks:
+  - id: TASK-G1-01
+    title: "Implementar pkg/schema AST neutro (Realm, Table, View, Trigger, UnsupportedObject)"
+    pr_size: M
+    reqs: [REQ-HCL-001]
+    tests: [TestSchema_ASTZeroDriverDeps]
+    evidence: docs/specs/schema-hcl.md
+  - id: TASK-G1-02
+    title: "Implementar pkg/plan (ExecutionPlan imutável, PlanHash cobrindo todos os campos, ops tipadas, --expect-plan-hash)"
+    pr_size: M
+    reqs: [REQ-PLN-001, REQ-PLN-002, REQ-PLN-004, REQ-PLN-005, REQ-PLN-006]
+    tests: [TestPlan_HashCoversAllFields, TestPlan_TypedRuntimeOperationsInHash, TestPlan_ExpectPlanHashMismatchAborts, TestPlan_DisplayAndReverseSQLNeverContainSecrets]
+    evidence: docs/specs/plan.md
+  - id: TASK-G1-03
+    title: "Implementar pkg/provider (7 interfaces completas + RevisionStore + 4 eixos) e pkg/provider/fake"
+    pr_size: L
+    reqs: [REQ-PRV-001, REQ-PRV-002, REQ-DIF-001, REQ-DIF-002]
+    tests: [TestDiff_DiffHooksNoCycleContract, TestContract_FakeProvider4Axes_G1]
+    evidence: docs/providers/contrato.md
+  - id: TASK-G1-04
+    title: "Provar contratos de Session/Locker/Executor/Cleanup em SQLite real e PostgreSQL 15/19 reais"
+    pr_size: L
+    reqs: [REQ-EXE-003, REQ-EXE-004, REQ-TST-001]
+    tests: [TestContract_SQLiteAndPostgresReal_G1, TestExecutor_CleanupWithCanceledContextDiscardsOnFail]
+    evidence: poc/outputs/poc01_06_sqlite_go126.txt
+  - id: TASK-G1-05
+    title: "Implementar pkg/secret (SecretRef em memória, redação DisplaySQL/ReverseSQL/erros, bloqueio de token em flag CLI)"
+    pr_size: M
+    reqs: [REQ-SEC-001, REQ-SEC-002, REQ-SEC-003, REQ-SEC-005]
+    tests: [TestSecret_PlanHashStableWithoutPlaintext, TestSecret_DisplayReverseAndErrorStmtRedacted, TestSecret_RejectsRemoteTokenInCLIFlag]
+    evidence: docs/specs/segredos.md
+  - id: TASK-G1-06
+    title: "Implementar CLI base (version, exit codes 0/1 + --detailed-exit-codes, erros claros para nuvem/atlas://, helpers OS)"
+    pr_size: M
+    reqs: [REQ-CLI-001, REQ-CLI-002, REQ-CLI-003, REQ-CLI-004, REQ-CFG-007]
+    tests: [TestCLI_DefaultExitCodesStrictAtlasParity, TestCLI_DetailedExitCodesOptInFlag, TestCLI_CloudCommandsAndSchemesClearError_G1, TestCLI_CrossPlatformFileIdentityAndDiskSpace, TestConfig_RejectsCloudScheme]
+    evidence: docs/specs/cli.md
+  - id: TASK-G1-07
+    title: "Configurar CI Go 1.26 & 1.27 + verificador de allowlist de t.Skip + rastreabilidade"
+    pr_size: S
+    reqs: [REQ-TST-002, REQ-TST-003, REQ-TST-004, REQ-TST-005]
+    tests: [TestCI_SkipAllowlistEnforced]
+    evidence: docs/specs/testes.md

@@ -1,0 +1,13 @@
+# Enforce LF line endings across all platforms so raw-byte hashing (atlas.sum)
+# never breaks silently on Windows checkouts (REQ-MIG-002).
+* text=auto eol=lf
+*.sql text eol=lf
+atlas.sum text eol=lf
+*.hcl text eol=lf
+*.go text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+*.md text eol=lf
+*.sh text eol=lf
+*.py text eol=lf
+*.txtar text eol=lf

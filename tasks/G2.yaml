@@ -1,0 +1,39 @@
+gate: G2
+title: "Gate 2 — Leitura, atlas.hcl, Inspect, Diff e DevDB Guard"
+tasks:
+  - id: TASK-G2-01
+    title: "Parser e avaliador de atlas.hcl (env, variable, locals, --env, --var e funções HCL)"
+    pr_size: M
+    reqs: [REQ-CFG-001, REQ-CFG-002, REQ-CFG-005]
+    tests: [TestConfig_LoadEnvAndVars, TestConfig_HCLFunctionsIndividual]
+    evidence: docs/specs/config-hcl.md
+  - id: TASK-G2-02
+    title: "Implementar data external_schema com variáveis de ambiente extras declaradas para ORMs"
+    pr_size: S
+    reqs: [REQ-CFG-003]
+    tests: [TestConfig_ExternalSchemaExtraEnv]
+    evidence: docs/specs/config-hcl.md
+  - id: TASK-G2-03
+    title: "Carregador de schema HCL/SQL com preservação de atlas:pos e marcação de UnsupportedObject"
+    pr_size: M
+    reqs: [REQ-HCL-003, REQ-HCL-004, REQ-HCL-005]
+    tests: [TestSchemaHCL_TablesKeysIndexes, TestSchemaHCL_AtlasPosPreservation, TestSchemaHCL_UnsupportedObjectTagged]
+    evidence: docs/specs/schema-hcl.md
+  - id: TASK-G2-04
+    title: "Implementar schema inspect para SQLite local"
+    pr_size: M
+    reqs: [REQ-HCL-004]
+    tests: [TestSQLite_InspectTablesIndexesKeys]
+    evidence: docs/providers/sqlite.md
+  - id: TASK-G2-05
+    title: "Implementar motor único pkg/diff + schema diff (ordenação determinística e bloqueio em UnsupportedObject)"
+    pr_size: L
+    reqs: [REQ-DIF-003, REQ-DIF-005]
+    tests: [TestDiff_DeterministicOrdering, TestDiff_BlocksUnsupportedObjectsNeverDrops]
+    evidence: docs/specs/diff.md
+  - id: TASK-G2-06
+    title: "Implementar DevDB Guard fail-closed para SQLite (dev:ino + lock cruzado) e PostgreSQL (advisory lock + system_identifier)"
+    pr_size: L
+    reqs: [REQ-DEV-001, REQ-DEV-002, REQ-DEV-003]
+    tests: [TestDevGuard_SQLiteSymlinkAndSameFileBlocked, TestDevGuard_PGHostAliasSocketAndRestrictedRoleBlocked, TestDevGuard_PGSameClusterGlobalObjectsBlocked, TestDevGuard_PGNonEmptyForeignObjectsBlocked]
+    evidence: poc/outputs/poc07_08_postgres.txt

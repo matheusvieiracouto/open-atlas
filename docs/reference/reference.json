@@ -1,0 +1,1234 @@
+{
+  "name": "stratum",
+  "atlas_baseline": "github.com/ariga/atlas@ac90f89c",
+  "docs_baseline": "github.com/ariga/atlas@95f59591",
+  "global_flags": [
+    {
+      "name": "--config",
+      "short": "-c",
+      "type": "string",
+      "default": "file://atlas.hcl",
+      "description": "select config (project) file using URL format",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:96"
+    },
+    {
+      "name": "--env",
+      "type": "string",
+      "description": "set which env from the config file to use",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:97"
+    },
+    {
+      "name": "--var",
+      "type": "strings",
+      "repeatable": true,
+      "description": "input variables (\u003cname\u003e=\u003cvalue\u003e)",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:98"
+    },
+    {
+      "name": "--detailed-exit-codes",
+      "type": "bool",
+      "default": "false",
+      "description": "enable granular exit codes (0=ok, 1=error, 2=lint, 3=drift, 4=safety block)",
+      "atlas_origin": "stratum-extension (ADR-006)"
+    },
+    {
+      "name": "--help",
+      "short": "-h",
+      "type": "bool",
+      "default": "false",
+      "description": "show help for command",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:100"
+    }
+  ],
+  "commands": [
+    {
+      "path": "schema inspect",
+      "summary": "Inspect a schema from SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, Turso, HCL/SQL file, directory, or external_schema",
+      "description": "Connects to a SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, or Turso database or loads a schema source (file://*.hcl, file://*.sql, directory, or data.external_schema) including SQLite VIEW/TRIGGER and PostgreSQL FK/CHECK/INDEX, and prints the schema in HCL (default), SQL, JSON, or a Go template format. Read-only.",
+      "usage": "stratum schema inspect [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "[sqlite://path|postgres://...|postgresql://...|libsql://...|d1://...|turso://...|file://schema.hcl|file://schema.sql] select a resource using URL format",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:244"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "[sqlite://file?mode=memory|postgres://.../empty_dev] empty dev database strictly distinct from target (PG-02/PG-03/PG-04)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:245"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "set schema names (default: main)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:246"
+        },
+        {
+          "name": "--exclude",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to exclude resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:247"
+        },
+        {
+          "name": "--include",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to include resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:248"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "hcl",
+          "description": "output format: hcl, sql, json, or Go template (e.g. '{{ sql . }}')",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:249"
+        }
+      ]
+    },
+    {
+      "path": "schema diff",
+      "summary": "Calculate SQL diff between two schema states across SQLite, PostgreSQL 15-19, libSQL, D1, or Turso (read/plan only)",
+      "description": "Reads two SQLite or PostgreSQL 15-19 schema states (--from and --to), computes the deterministic diff (native ALTER TABLE or 12-step rebuild in SQLite with VIEW/TRIGGER topo sort; ALTER TABLE/COLUMN/FK/CHECK/INDEX and optional CONCURRENTLY PG-05 in PostgreSQL; never guessing renames), and prints the SQL plan without modifying any database.",
+      "usage": "stratum schema diff [flags]",
+      "flags": [
+        {
+          "name": "--from",
+          "short": "-f",
+          "type": "strings",
+          "repeatable": true,
+          "description": "current state URL(s) (sqlite://, postgres://, postgresql://, libsql://, d1://, turso://, file://*.hcl, file://*.sql, dir)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:180"
+        },
+        {
+          "name": "--to",
+          "type": "strings",
+          "repeatable": true,
+          "description": "desired state URL(s) (sqlite://, postgres://, postgresql://, libsql://, d1://, turso://, file://*.hcl, file://*.sql, dir)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:181"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "[sqlite://file?mode=memory|postgres://.../empty_dev] empty dev database strictly distinct from target (PG-02/PG-03/PG-04)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:182"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "set schema names (default: main)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:183"
+        },
+        {
+          "name": "--exclude",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to exclude resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:184"
+        },
+        {
+          "name": "--include",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to include resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:185"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "sql",
+          "description": "output format: sql, json, or Go template (e.g. '{{ sql . }}')",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:186"
+        }
+      ]
+    },
+    {
+      "path": "schema fmt",
+      "summary": "Format HCL schema files in place (or verify with --check)",
+      "description": "Formats one or more HCL files or directories canonically in place after validating HCL syntax. Pass --check in CI to fail without modifying files if any file is not formatted.",
+      "usage": "stratum schema fmt [--check] [path ...]",
+      "flags": [
+        {
+          "name": "--check",
+          "type": "bool",
+          "default": "false",
+          "description": "check if HCL files are canonically formatted without modifying them",
+          "atlas_origin": "stratum-extension"
+        }
+      ]
+    },
+    {
+      "path": "schema apply",
+      "summary": "Apply a desired schema state directly to SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, or Turso",
+      "description": "Computes an ExecutionPlan between the live database (--url) and desired state (--to), enforces --auto-approve, destructive guards, --expect-plan-hash, exclusive lock, and pre-apply SQLite backup, then applies the plan.",
+      "usage": "stratum schema apply --url \u003cdb\u003e --to \u003cschema\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "[sqlite://path|postgres://...|postgresql://...|libsql://...|d1://...|turso://...] target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:114"
+        },
+        {
+          "name": "--to",
+          "type": "strings",
+          "repeatable": true,
+          "description": "desired state URL(s) (file://*.hcl, file://*.sql, dir, external://)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:115"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL strictly distinct from target",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:116"
+        },
+        {
+          "name": "--auto-approve",
+          "type": "bool",
+          "default": "false",
+          "description": "apply changes without interactive confirmation",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:118"
+        },
+        {
+          "name": "--dry-run",
+          "type": "bool",
+          "default": "false",
+          "description": "print planned SQL and PlanHash without mutating the database",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:117"
+        },
+        {
+          "name": "--allow-destructive",
+          "type": "bool",
+          "default": "false",
+          "description": "explicitly allow destructive DDL operations (DROP TABLE/COLUMN)",
+          "atlas_origin": "stratum-extension (REQ-PLN-003)"
+        },
+        {
+          "name": "--allow-lossy-cast",
+          "type": "bool",
+          "default": "false",
+          "description": "explicitly allow lossy type conversions during SQLite table rebuild",
+          "atlas_origin": "stratum-extension (REQ-SQL-005)"
+        },
+        {
+          "name": "--expect-plan-hash",
+          "type": "string",
+          "description": "abort before mutating target if computed PlanHash does not match",
+          "atlas_origin": "stratum-extension (REQ-PLN-003)"
+        },
+        {
+          "name": "--no-backup",
+          "type": "bool",
+          "default": "false",
+          "description": "skip automatic pre-apply SQLite VACUUM INTO backup",
+          "atlas_origin": "stratum-extension (REQ-BAK-001)"
+        },
+        {
+          "name": "--allow-attach",
+          "type": "bool",
+          "default": "false",
+          "description": "allow SQLite ATTACH DATABASE on the migration connection",
+          "atlas_origin": "stratum-extension (REQ-SQL-004)"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:121"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "set schema names",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:119"
+        },
+        {
+          "name": "--exclude",
+          "type": "strings",
+          "repeatable": true,
+          "description": "glob patterns to exclude resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:120"
+        },
+        {
+          "name": "--include",
+          "type": "strings",
+          "repeatable": true,
+          "description": "glob patterns to include resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:120"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:122"
+        }
+      ]
+    },
+    {
+      "path": "schema clean",
+      "summary": "Drop all schema objects from a database with approval guard",
+      "description": "Inspects the target database, plans safe dependency-ordered DROP statements, and executes them only with --auto-approve (or previews with --dry-run).",
+      "usage": "stratum schema clean --url \u003cdb\u003e --auto-approve [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "[sqlite://path|postgres://...|postgresql://...|libsql://...|d1://...|turso://...] target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:158"
+        },
+        {
+          "name": "--auto-approve",
+          "type": "bool",
+          "default": "false",
+          "description": "confirm destructive clean without interactive prompt",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:159"
+        },
+        {
+          "name": "--dry-run",
+          "type": "bool",
+          "default": "false",
+          "description": "preview DROP statements without modifying the database",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:160"
+        },
+        {
+          "name": "--no-backup",
+          "type": "bool",
+          "default": "false",
+          "description": "skip automatic pre-clean SQLite VACUUM INTO backup",
+          "atlas_origin": "stratum-extension (REQ-BAK-001)"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "restrict clean to specific schema names",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:161"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:162"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:163"
+        }
+      ]
+    },
+    {
+      "path": "schema test",
+      "summary": "Validate a declarative schema and run *.test.hcl schema tests",
+      "description": "Loads and validates the desired schema on an isolated dev/sandbox database and executes any *.test.hcl test \"schema\" blocks.",
+      "usage": "stratum schema test [paths...] --url \u003cschema\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "schema source URL (file://*.hcl, file://*.sql, dir)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:340"
+        },
+        {
+          "name": "--to",
+          "type": "strings",
+          "repeatable": true,
+          "description": "additional desired schema URL(s)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:341"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL (SQLite defaults to :memory:)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:342"
+        },
+        {
+          "name": "--run",
+          "type": "string",
+          "description": "run only test cases whose name matches substring",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:343"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:344"
+        }
+      ]
+    },
+    {
+      "path": "schema plan",
+      "summary": "Generate, save, or inspect a deterministic pre-approved schema execution plan",
+      "description": "Computes a deterministic ExecutionPlan with PlanHash from --from/--url to --to, optionally writes it to --out, or verifies and displays a saved plan via --plan.",
+      "usage": "stratum schema plan --from \u003curi\u003e --to \u003curi\u003e [flags]",
+      "flags": [
+        {
+          "name": "--from",
+          "short": "-f",
+          "type": "strings",
+          "repeatable": true,
+          "description": "current state URL(s)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:290"
+        },
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "alias for --from targeting a live database",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:290"
+        },
+        {
+          "name": "--to",
+          "type": "strings",
+          "repeatable": true,
+          "description": "desired state URL(s)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:291"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:292"
+        },
+        {
+          "name": "--plan",
+          "type": "string",
+          "description": "path to an existing saved JSON ExecutionPlan to verify and inspect",
+          "atlas_origin": "stratum-extension (REQ-PLN-001)"
+        },
+        {
+          "name": "--out",
+          "type": "string",
+          "description": "write serialized ExecutionPlan JSON to file",
+          "atlas_origin": "stratum-extension (REQ-PLN-001)"
+        },
+        {
+          "name": "--allow-destructive",
+          "type": "bool",
+          "default": "false",
+          "description": "allow destructive operations in plan",
+          "atlas_origin": "stratum-extension (REQ-PLN-001)"
+        },
+        {
+          "name": "--allow-lossy-cast",
+          "type": "bool",
+          "default": "false",
+          "description": "allow lossy column type casts in plan",
+          "atlas_origin": "stratum-extension (REQ-PLN-001)"
+        },
+        {
+          "name": "--no-backup",
+          "type": "bool",
+          "default": "false",
+          "description": "match schema apply --no-backup option in PlanHash",
+          "atlas_origin": "stratum-extension (REQ-BAK-001)"
+        },
+        {
+          "name": "--allow-attach",
+          "type": "bool",
+          "default": "false",
+          "description": "match schema apply --allow-attach option in PlanHash",
+          "atlas_origin": "stratum-extension (REQ-PLN-001)"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "restrict plan to specific schema names",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:293"
+        },
+        {
+          "name": "--exclude",
+          "type": "strings",
+          "repeatable": true,
+          "description": "glob patterns to exclude resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:294"
+        },
+        {
+          "name": "--include",
+          "type": "strings",
+          "repeatable": true,
+          "description": "glob patterns to include resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:295"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:296"
+        }
+      ]
+    },
+    {
+      "path": "migrate diff",
+      "summary": "Generate a versioned SQL migration file and update atlas.sum",
+      "description": "Replays existing migrations in --dir on a sandboxed dev database, computes the diff against --to (HCL/SQL/DB/external_schema), writes a new timestamped .sql migration file, and updates atlas.sum atomically.",
+      "usage": "stratum migrate diff [name] [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--to",
+          "type": "strings",
+          "repeatable": true,
+          "description": "desired state URL(s) (file://*.hcl, file://*.sql, sqlite://, postgres://, postgresql://, libsql://, d1://, turso://, external://)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:239"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "[sqlite://file?mode=memory|postgres://.../empty_dev] empty dev database strictly distinct from target (PG-02/PG-03/PG-04)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:238"
+        },
+        {
+          "name": "--dry-run",
+          "type": "bool",
+          "default": "false",
+          "description": "print planned migration SQL without writing files",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:115"
+        },
+        {
+          "name": "--qualifier",
+          "type": "string",
+          "description": "qualify tables with custom qualifier when working on a single schema",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:242"
+        },
+        {
+          "name": "--schema",
+          "short": "-s",
+          "type": "strings",
+          "repeatable": true,
+          "description": "set schema names (default: main)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:241"
+        },
+        {
+          "name": "--exclude",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to exclude resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:243"
+        },
+        {
+          "name": "--include",
+          "type": "strings",
+          "repeatable": true,
+          "description": "list of glob patterns used to include resources",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:244"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:245"
+        },
+        {
+          "name": "--export-wrangler",
+          "type": "bool",
+          "default": "false",
+          "description": "export sequential ./migrations/*.sql files compatible with wrangler d1 migrations apply (D1-05)",
+          "atlas_origin": "stratum-extension (REQ-D1-003)"
+        },
+        {
+          "name": "--wrangler-dir",
+          "type": "string",
+          "default": "./migrations",
+          "description": "destination directory for --export-wrangler (default ./migrations)",
+          "atlas_origin": "stratum-extension (REQ-D1-003)"
+        }
+      ]
+    },
+    {
+      "path": "migrate new",
+      "summary": "Create a new empty versioned SQL migration file and update atlas.sum",
+      "description": "Creates a new empty timestamped .sql migration file (\u003cversion\u003e[_\u003cname\u003e].sql) in --dir and updates atlas.sum atomically.",
+      "usage": "stratum migrate new [name] [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        }
+      ]
+    },
+    {
+      "path": "migrate hash",
+      "summary": "Recalculate atlas.sum checksum file for a migration directory",
+      "description": "Computes the Atlas CE-compatible cumulative SHA-256 checksum (atlas.sum) for all *.sql files in --dir and writes it atomically.",
+      "usage": "stratum migrate hash [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        }
+      ]
+    },
+    {
+      "path": "migrate validate",
+      "summary": "Validate atlas.sum integrity, MIG-15 rules, and replay migrations",
+      "description": "Verifies atlas.sum checksums (with CRLF and Git merge-conflict diagnostics), enforces MIG-15 (no manual transaction control without -- atlas:txmode none), and replays all migrations in a sandboxed dev database.",
+      "usage": "stratum migrate validate [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "[sqlite://file?mode=memory|postgres://.../empty_dev] empty dev database for replay validation (PG-02/PG-03/PG-04)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:238"
+        }
+      ]
+    },
+    {
+      "path": "migrate status",
+      "summary": "Inspect migration status (applied vs pending) without mutating the database",
+      "description": "Reads atlas_schema_revisions (read-only; never creates the table on clean databases) and compares against the validated local migration directory.",
+      "usage": "stratum migrate status [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "[sqlite://path|postgres://...|postgresql://...|libsql://...|d1://...|turso://...] target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:107"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:315"
+        }
+      ]
+    },
+    {
+      "path": "migrate apply",
+      "summary": "Apply pending versioned SQL migrations to SQLite, PostgreSQL 15-19, libSQL, Cloudflare D1, or Turso",
+      "description": "Validates atlas.sum, acquires an exclusive database lock, enforces clean-database protection (unless --allow-dirty or --baseline), and applies pending migrations with atomic or resumable non-transactional checkpoints.",
+      "usage": "stratum migrate apply [count] [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "[sqlite://path|postgres://...|postgresql://...|libsql://...|d1://...|turso://...] target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:107"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--allow-dirty",
+          "type": "bool",
+          "default": "false",
+          "description": "allow applying migrations to a non-empty database without revisions",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:113"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout (e.g. 10s)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:114"
+        },
+        {
+          "name": "--dry-run",
+          "type": "bool",
+          "default": "false",
+          "description": "print pending migrations without modifying the database",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:115"
+        },
+        {
+          "name": "--tx-mode",
+          "type": "string",
+          "default": "file",
+          "description": "transaction mode per file: file or none",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:116"
+        },
+        {
+          "name": "--exec-order",
+          "type": "string",
+          "default": "linear",
+          "description": "execution order: linear, linear-skip, or non-linear",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:117"
+        },
+        {
+          "name": "--baseline",
+          "type": "string",
+          "description": "start migration history from the specified version",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:118"
+        },
+        {
+          "name": "--expect-plan-hash",
+          "type": "string",
+          "description": "abort before mutating target if computed ExecutionPlan PlanHash does not match (CI safety guard)",
+          "atlas_origin": "stratum-extension (REQ-PLN-003)"
+        },
+        {
+          "name": "--allow-attach",
+          "type": "bool",
+          "default": "false",
+          "description": "allow SQLite ATTACH DATABASE on the migration connection (blocked by default via authorizer)",
+          "atlas_origin": "stratum-extension (REQ-SQL-004)"
+        },
+        {
+          "name": "--no-backup",
+          "type": "bool",
+          "default": "false",
+          "description": "skip automatic pre-migration SQLite VACUUM INTO backup",
+          "atlas_origin": "stratum-extension (REQ-BAK-001)"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate set",
+      "summary": "Set the current version in atlas_schema_revisions (baseline/resolved/reset)",
+      "description": "Manually sets the revision table to a baseline/resolved version from --dir, or clears all revision entries when no version is given.",
+      "usage": "stratum migrate set [version] --url \u003cdb\u003e --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:390"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:391"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:113"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate import",
+      "summary": "Import migrations from Flyway, Goose, golang-migrate, or Prisma into a Stratum directory",
+      "description": "Converts migration files from --from (--dir-format flyway|goose|golang-migrate|prisma) into Stratum/Atlas SQL files in --dir and generates atlas.sum.",
+      "usage": "stratum migrate import --from \u003cdir\u003e --dir \u003cdest\u003e --dir-format \u003cformat\u003e [flags]",
+      "flags": [
+        {
+          "name": "--from",
+          "short": "-f",
+          "type": "string",
+          "description": "source migration directory path or file:// URL",
+          "atlas_origin": "stratum-extension (CLI-19B)"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "destination Stratum migration directory (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dir-format",
+          "type": "string",
+          "description": "source format: flyway, goose, golang-migrate, or prisma",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:109"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate lint",
+      "summary": "Analyze migration files for destructive and data-dependent changes",
+      "description": "Validates atlas.sum and runs DS101-DS104 (destructive) and DD101-DD103 (data-dependent) analyzers with --atlas:nolint suppression and --atlas:pos source-location reporting.",
+      "usage": "stratum migrate lint [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "select migration directory using URL format (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "optional dev database URL used to detect SQL dialect",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:238"
+        },
+        {
+          "name": "--latest",
+          "type": "string",
+          "default": "0",
+          "description": "run analysis on the latest N migration files (0 = all)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:428"
+        },
+        {
+          "name": "--git-dir",
+          "type": "string",
+          "description": "path to git repository root for incremental lint",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:429"
+        },
+        {
+          "name": "--git-base",
+          "type": "string",
+          "description": "git base revision/branch for incremental lint",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:430"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:431"
+        }
+      ]
+    },
+    {
+      "path": "migrate drift",
+      "summary": "Detect schema drift between live database and applied migration history",
+      "description": "Replays applied migration files on a clean dev/sandbox database and compares the expected schema against the live target, returning ExitDrift (3) with --detailed-exit-codes when drift is found.",
+      "usage": "stratum migrate drift --url \u003cdb\u003e --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "target database URL to check for drift",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:111"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL (required for PostgreSQL; SQLite defaults to :memory:)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:110"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate test",
+      "summary": "Replay and test migration files and *.test.hcl assertions",
+      "description": "Validates atlas.sum, replays all migrations cleanly on an isolated dev/sandbox database, and executes any *.test.hcl migrate test blocks.",
+      "usage": "stratum migrate test --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL (SQLite defaults to :memory:)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:110"
+        },
+        {
+          "name": "--run",
+          "type": "string",
+          "description": "run only test cases whose name matches substring",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:225"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate down",
+      "summary": "Revert one or more applied migration revisions safely",
+      "description": "Computes the target schema state by replaying remaining migrations on a dev/sandbox DB, plans the reverse DDL, enforces --auto-approve (or --dry-run), creates a SQLite backup, executes the revert, and removes reverted rows from atlas_schema_revisions.",
+      "usage": "stratum migrate down [count] --url \u003cdb\u003e --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "target database URL",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:284"
+        },
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL (SQLite defaults to :memory:)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:285"
+        },
+        {
+          "name": "--to-version",
+          "type": "string",
+          "description": "revert all revisions strictly newer than this version",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:286"
+        },
+        {
+          "name": "--auto-approve",
+          "type": "bool",
+          "default": "false",
+          "description": "confirm destructive revert without interactive prompt",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:287"
+        },
+        {
+          "name": "--dry-run",
+          "type": "bool",
+          "default": "false",
+          "description": "preview reverse DDL without modifying the database",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:288"
+        },
+        {
+          "name": "--no-backup",
+          "type": "bool",
+          "default": "false",
+          "description": "skip automatic pre-revert SQLite VACUUM INTO backup",
+          "atlas_origin": "stratum-extension (REQ-BAK-001)"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:114"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate checkpoint",
+      "summary": "Consolidate migration history into a checkpoint file",
+      "description": "Replays all migrations in --dir on a dev/sandbox DB, writes a consolidated -- atlas:checkpoint SQL file, and updates atlas.sum atomically.",
+      "usage": "stratum migrate checkpoint --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--dev-url",
+          "type": "string",
+          "description": "clean dev database URL (SQLite defaults to :memory:)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:110"
+        },
+        {
+          "name": "--tag",
+          "type": "string",
+          "default": "checkpoint",
+          "description": "descriptive tag suffix for the checkpoint filename",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:350"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate rebase",
+      "summary": "Re-timestamp migration files cleanly and recalculate atlas.sum",
+      "description": "Renames one or more migration files in --dir to fresh strictly increasing versions after the latest migration and updates atlas.sum atomically.",
+      "usage": "stratum migrate rebase \u003cversion\u003e... --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate edit",
+      "summary": "Edit a migration file with $EDITOR and recalculate atlas.sum",
+      "description": "Opens the specified (or latest) migration file in $EDITOR/$VISUAL and recalculates atlas.sum atomically upon success.",
+      "usage": "stratum migrate edit [version] --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "migrate rm",
+      "summary": "Remove unapplied migration file(s) and recalculate atlas.sum",
+      "description": "Deletes the specified (or latest) migration file(s) from --dir after verifying none are applied when --url is given, then updates atlas.sum atomically.",
+      "usage": "stratum migrate rm [version...] --dir \u003cfile://migrations\u003e [flags]",
+      "flags": [
+        {
+          "name": "--dir",
+          "type": "string",
+          "default": "file://migrations",
+          "description": "migration directory URL (local file:// only)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:108"
+        },
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "optional target database URL to block removing already-applied revisions",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:107"
+        },
+        {
+          "name": "--revisions-schema",
+          "type": "string",
+          "description": "schema where atlas_schema_revisions resides (PostgreSQL)",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:112"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:146"
+        }
+      ]
+    },
+    {
+      "path": "restore",
+      "summary": "Restore a local SQLite database via SQLite Online Backup API (NewRestore)",
+      "description": "Safely restores a local SQLite database from a verified backup file using SQLite's Online Backup API (WAL-safe, even with active readers).",
+      "usage": "stratum restore --url sqlite://app.db --from \u003cbackup.db\u003e [flags]",
+      "flags": [
+        {
+          "name": "--url",
+          "short": "-u",
+          "type": "string",
+          "description": "target local SQLite database URL",
+          "atlas_origin": "stratum-extension (REQ-BAK-002)"
+        },
+        {
+          "name": "--from",
+          "short": "-f",
+          "type": "string",
+          "description": "path to the source SQLite backup file",
+          "atlas_origin": "stratum-extension (REQ-BAK-002)"
+        },
+        {
+          "name": "--lock-timeout",
+          "type": "string",
+          "default": "10s",
+          "description": "exclusive lock acquisition timeout",
+          "atlas_origin": "stratum-extension (REQ-BAK-002)"
+        },
+        {
+          "name": "--format",
+          "type": "string",
+          "default": "text",
+          "description": "output format: text or json",
+          "atlas_origin": "stratum-extension (REQ-BAK-002)"
+        }
+      ]
+    },
+    {
+      "path": "version",
+      "summary": "Print the Stratum CLI version",
+      "description": "Prints the current Stratum version string.",
+      "usage": "stratum version",
+      "flags": null
+    }
+  ],
+  "planned_flags": [
+    {
+      "flag": "--web",
+      "short": "-w",
+      "commands": "schema inspect",
+      "planned_gate": "fora de escopo (local-only)",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/schema.go:250",
+      "reason": "Visualização web interativa Atlas Cloud não faz parte do núcleo local"
+    },
+    {
+      "flag": "--edit",
+      "commands": "migrate diff, schema apply",
+      "planned_gate": "G2.2",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/migrate.go:240",
+      "reason": "Edição interativa de plano/migration"
+    },
+    {
+      "flag": "--context",
+      "commands": "migrate apply, schema apply",
+      "planned_gate": "G2.2",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:104",
+      "reason": "Metadados de contexto de execução"
+    },
+    {
+      "flag": "--log",
+      "commands": "global",
+      "planned_gate": "G2.2",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:102",
+      "reason": "Formato de log estruturado"
+    },
+    {
+      "flag": "--no-color",
+      "commands": "global",
+      "planned_gate": "G2.2",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:103",
+      "reason": "Desabilitar cores ANSI (Stratum já emite texto limpo)"
+    },
+    {
+      "flag": "--verbose",
+      "commands": "global",
+      "planned_gate": "G2.2",
+      "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:105",
+      "reason": "Logs detalhados de diagnóstico"
+    }
+  ],
+  "planned_commands": [],
+  "exit_codes": {
+    "0": "sucesso (compatível com Atlas CE)",
+    "1": "erro geral (padrão compatível com Atlas CE)",
+    "2": "erro de lint (apenas com --detailed-exit-codes)",
+    "3": "drift detectado (apenas com --detailed-exit-codes)",
+    "4": "bloqueio de segurança (apenas com --detailed-exit-codes)"
+  }
+}
