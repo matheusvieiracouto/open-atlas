@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net/url"
 	"os"
@@ -179,13 +180,35 @@ func BackupVacuumInto(ctx context.Context, sess provider.Session, destPath strin
 		if errors.Is(err, os.ErrExist) {
 			return "", fmt.Errorf("sqlite: backup destination %q already exists (refusing to overwrite)", destPath)
 		}
-		// Fallback on filesystems without hardlinks (e.g. FAT/certain mounts): check existence then rename.
-		if _, statErr := os.Stat(absDest); statErr == nil {
-			return "", fmt.Errorf("sqlite: backup destination %q already exists (refusing to overwrite)", destPath)
+		// Fallback on filesystems without hardlinks (e.g. FAT/certain mounts): atomic O_CREATE|O_EXCL copy.
+		dstFile, openErr := os.OpenFile(absDest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if openErr != nil {
+			if errors.Is(openErr, os.ErrExist) {
+				return "", fmt.Errorf("sqlite: backup destination %q already exists (refusing to overwrite)", destPath)
+			}
+			return "", fmt.Errorf("sqlite: publish backup to %q: %w", destPath, openErr)
 		}
-		if renErr := os.Rename(tmpPath, absDest); renErr != nil {
-			return "", fmt.Errorf("sqlite: publish backup to %q: %w", destPath, renErr)
+		srcFile, srcErr := os.Open(tmpPath)
+		if srcErr != nil {
+			_ = dstFile.Close()
+			_ = os.Remove(absDest)
+			return "", fmt.Errorf("sqlite: open temp backup: %w", srcErr)
 		}
+		_, cpErr := io.Copy(dstFile, srcFile)
+		_ = srcFile.Close()
+		syncErr := dstFile.Sync()
+		closeErr := dstFile.Close()
+		if cpErr != nil || syncErr != nil || closeErr != nil {
+			_ = os.Remove(absDest)
+			if cpErr != nil {
+				return "", fmt.Errorf("sqlite: copy backup to %q: %w", destPath, cpErr)
+			}
+			if syncErr != nil {
+				return "", fmt.Errorf("sqlite: sync backup to %q: %w", destPath, syncErr)
+			}
+			return "", fmt.Errorf("sqlite: close backup %q: %w", destPath, closeErr)
+		}
+		_ = os.Remove(tmpPath)
 		tmpPath = ""
 		return destPath, nil
 	}

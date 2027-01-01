@@ -889,6 +889,7 @@ func parseLintBlock(body *hclsyntax.Body, ectx *hcl.EvalContext, prefix string, 
 				Code:     strings.TrimSpace(lsub.Labels[0]),
 				Severity: "warning",
 			}
+			var hasSeverity, hasError bool
 			for k, attr := range lsub.Body.Attributes {
 				v, d := attr.Expr.Value(ectx)
 				if d.HasErrors() {
@@ -923,6 +924,7 @@ func parseLintBlock(body *hclsyntax.Body, ectx *hcl.EvalContext, prefix string, 
 						return fmt.Errorf("config: %s.rule.%s.severity inválido %q (use error ou warning)", prefix, rule.Code, sv)
 					}
 					rule.Severity = low
+					hasSeverity = true
 				case "error":
 					b, err := expectBool(v, fmt.Sprintf("%s.rule.%s.%s", prefix, rule.Code, k))
 					if err != nil {
@@ -933,6 +935,7 @@ func parseLintBlock(body *hclsyntax.Body, ectx *hcl.EvalContext, prefix string, 
 					} else {
 						rule.Severity = "warning"
 					}
+					hasError = true
 				case "dialect":
 					sv, err := expectString(v, fmt.Sprintf("%s.rule.%s.%s", prefix, rule.Code, k))
 					if err != nil {
@@ -943,13 +946,22 @@ func parseLintBlock(body *hclsyntax.Body, ectx *hcl.EvalContext, prefix string, 
 					return fmt.Errorf("%w: campo %q em %s.rule.%s", ErrUnknownField, k, prefix, rule.Code)
 				}
 			}
+			if hasSeverity && hasError {
+				return fmt.Errorf("config: %s.rule.%s não pode definir severity e error ao mesmo tempo", prefix, rule.Code)
+			}
 			if strings.TrimSpace(rule.Match) == "" {
 				return fmt.Errorf("config: %s.rule.%s exige atributo match não vazio", prefix, rule.Code)
 			}
 			if _, err := regexp.Compile(rule.Match); err != nil {
 				return fmt.Errorf("config: %s.rule.%s.match regex inválido %q: %w", prefix, rule.Code, rule.Match, err)
 			}
-			if rule.Dialect != "" && rule.Dialect != "sqlite" && rule.Dialect != "postgres" {
+			switch rule.Dialect {
+			case "", "sqlite", "postgres":
+			case "sqlite3":
+				rule.Dialect = "sqlite"
+			case "pg", "postgresql":
+				rule.Dialect = "postgres"
+			default:
 				return fmt.Errorf("config: %s.rule.%s.dialect inválido %q (use sqlite ou postgres)", prefix, rule.Code, rule.Dialect)
 			}
 			if strings.TrimSpace(rule.Message) == "" {

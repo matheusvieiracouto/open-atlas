@@ -205,7 +205,7 @@ func ValidateType(raw string) error {
 func ValidateTypeForDialect(dialect, raw string) error {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		if strings.ToLower(strings.TrimSpace(dialect)) == "sqlite" {
+		if isSQLiteDialect(dialect) {
 			return nil // SQLite allows untyped columns (Parte B1)
 		}
 		return fmt.Errorf("%w: empty column type", ErrUnsafeSQLFragment)
@@ -223,7 +223,7 @@ func ValidateTypeForDialect(dialect, raw string) error {
 	base := s
 
 	// Optional PostgreSQL array brackets [] (e.g. text[], integer[][])
-	if d == "" || d == "postgres" || d == "postgresql" {
+	if d == "" || d == "postgres" || d == "postgresql" || d == "pg" {
 		base = strings.TrimSpace(reArraySuffix.ReplaceAllString(base, ""))
 	} else if strings.Contains(base, "[") || strings.Contains(base, "]") {
 		return fmt.Errorf("%w: array brackets not allowed for dialect %q in type %q", ErrUnsafeSQLFragment, dialect, s)
@@ -231,7 +231,9 @@ func ValidateTypeForDialect(dialect, raw string) error {
 
 	// Optional precision/scale parameters: e.g. varchar(255), numeric(10, 2), timestamp(6) with time zone
 	// Allow at most one (...) parameter group of digits/comma.
+	hasParams := false
 	if strings.ContainsAny(base, "()") {
+		hasParams = true
 		locs := reTypeParams.FindAllStringIndex(base, -1)
 		if len(locs) != 1 {
 			return fmt.Errorf("%w: invalid type parameters in %q", ErrUnsafeSQLFragment, s)
@@ -249,16 +251,16 @@ func ValidateTypeForDialect(dialect, raw string) error {
 			return nil
 		}
 		return fmt.Errorf("%w: type %q is not in SQLite allowlist", ErrUnsafeSQLFragment, s)
-	case "postgres", "postgresql":
+	case "postgres", "postgresql", "pg":
 		if postgresAllowedTypes[norm] {
 			return nil
 		}
-		if reQualifiedType.MatchString(base) {
+		if !hasParams && reQualifiedType.MatchString(base) {
 			return nil
 		}
 		return fmt.Errorf("%w: type %q is not in PostgreSQL allowlist", ErrUnsafeSQLFragment, s)
 	default:
-		if sqliteAllowedTypes[norm] || postgresAllowedTypes[norm] || reQualifiedType.MatchString(base) {
+		if sqliteAllowedTypes[norm] || postgresAllowedTypes[norm] || (!hasParams && reQualifiedType.MatchString(base)) {
 			return nil
 		}
 		return fmt.Errorf("%w: type %q is not in allowlist", ErrUnsafeSQLFragment, s)
@@ -298,7 +300,7 @@ func ValidateDefault(dialect, expr string) (string, error) {
 	}
 	// 4. Allowlisted 0-argument function / niladic keyword (dialect-aware)
 	normFunc := strings.ToUpper(strings.ReplaceAll(collapseSpaces(s), " ()", "()"))
-	if strings.EqualFold(dialect, "sqlite") {
+	if isSQLiteDialect(dialect) {
 		if normFunc == "CURRENT_TIMESTAMP" || normFunc == "CURRENT_DATE" || normFunc == "CURRENT_TIME" {
 			return s, nil
 		}
@@ -316,7 +318,7 @@ func ValidateDefault(dialect, expr string) (string, error) {
 			return s, nil
 		}
 		if strings.HasPrefix(rest, "::") {
-			if strings.EqualFold(dialect, "sqlite") {
+			if isSQLiteDialect(dialect) {
 				return "", fmt.Errorf("%w: PostgreSQL ::type cast not allowed in SQLite DEFAULT %q", ErrUnsafeSQLFragment, s)
 			}
 			castType := strings.TrimSpace(rest[2:])
@@ -329,7 +331,7 @@ func ValidateDefault(dialect, expr string) (string, error) {
 	}
 
 	// 5b. SQLite double-quoted string literal in DEFAULT (e.g. DEFAULT "texto")
-	if strings.EqualFold(dialect, "sqlite") && s[0] == '"' {
+	if isSQLiteDialect(dialect) && s[0] == '"' {
 		if len(toks) == 1 && toks[0].Kind == TokIdent && toks[0].Start == 0 && toks[0].End == len(s) {
 			return s, nil
 		}
@@ -345,7 +347,7 @@ func ValidateDefault(dialect, expr string) (string, error) {
 		rest := strings.TrimSpace(s[closeIdx+1:])
 		if rest != "" {
 			if strings.HasPrefix(rest, "::") {
-				if strings.EqualFold(dialect, "sqlite") {
+				if isSQLiteDialect(dialect) {
 					return "", fmt.Errorf("%w: PostgreSQL ::type cast not allowed in SQLite DEFAULT %q", ErrUnsafeSQLFragment, s)
 				}
 				castType := strings.TrimSpace(rest[2:])
@@ -512,11 +514,20 @@ func isIdentChar(b byte) bool {
 	return isIdentStart(b) || (b >= '0' && b <= '9')
 }
 
+func isSQLiteDialect(dialect string) bool {
+	d := strings.ToLower(strings.TrimSpace(dialect))
+	return d == "sqlite" || d == "sqlite3"
+}
+
 // ValidateCollationName ensures a collation identifier is safe against SQL injection.
+// Allows standard SQLite and PostgreSQL/ICU collation names (e.g. NOCASE, POSIX, en-US, en_US.UTF-8, C.UTF-8, und-x-icu).
 func ValidateCollationName(name string) error {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
 		return nil
+	}
+	if strings.Contains(trimmed, "--") || strings.Contains(trimmed, "..") {
+		return fmt.Errorf("%w: invalid collation name %q", ErrUnsafeSQLFragment, name)
 	}
 	for i, r := range trimmed {
 		if i == 0 {
@@ -525,9 +536,13 @@ func ValidateCollationName(name string) error {
 			}
 			continue
 		}
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_') {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.') {
 			return fmt.Errorf("%w: invalid collation name %q", ErrUnsafeSQLFragment, name)
 		}
+	}
+	last := trimmed[len(trimmed)-1]
+	if last == '-' || last == '.' {
+		return fmt.Errorf("%w: invalid collation name %q", ErrUnsafeSQLFragment, name)
 	}
 	return nil
 }

@@ -200,7 +200,9 @@ type timeTravelAPIResp struct {
 
 // Client speaks Cloudflare D1 REST API v4 (/client/v4/accounts/{acc}/d1/database/{db}/query).
 type Client struct {
-	cfg Config
+	cfg           Config
+	queryURL      string
+	timeTravelURL string
 }
 
 var defaultD1HTTPTransport = &http.Transport{
@@ -241,15 +243,27 @@ func NewClient(cfg Config) (*Client, error) {
 	if cfg.Token != "" {
 		cfg.Redactor.Register(cfg.Token)
 	}
-	return &Client{cfg: cfg}, nil
+	acc := url.PathEscape(cfg.AccountID)
+	db := url.PathEscape(cfg.DatabaseID)
+	return &Client{
+		cfg:           cfg,
+		queryURL:      fmt.Sprintf("%s/client/v4/accounts/%s/d1/database/%s/query", cfg.APIBase, acc, db),
+		timeTravelURL: fmt.Sprintf("%s/client/v4/accounts/%s/d1/database/%s/time_travel/bookmark", cfg.APIBase, acc, db),
+	}, nil
 }
 
 func (c *Client) queryEndpoint() string {
+	if c.queryURL != "" {
+		return c.queryURL
+	}
 	return fmt.Sprintf("%s/client/v4/accounts/%s/d1/database/%s/query",
 		c.cfg.APIBase, url.PathEscape(c.cfg.AccountID), url.PathEscape(c.cfg.DatabaseID))
 }
 
 func (c *Client) timeTravelEndpoint() string {
+	if c.timeTravelURL != "" {
+		return c.timeTravelURL
+	}
 	return fmt.Sprintf("%s/client/v4/accounts/%s/d1/database/%s/time_travel/bookmark",
 		c.cfg.APIBase, url.PathEscape(c.cfg.AccountID), url.PathEscape(c.cfg.DatabaseID))
 }
@@ -386,6 +400,26 @@ func formatAPIErrors(errs []APIMessage) string {
 	return strings.Join(parts, "; ")
 }
 
+func (c *Client) decodeAPIResponse(respBytes []byte, status int, kind string) (APIResponse, error) {
+	var env APIResponse
+	dec := json.NewDecoder(bytes.NewReader(respBytes))
+	dec.UseNumber()
+	if err := dec.Decode(&env); err != nil {
+		if status < 200 || status >= 300 {
+			return APIResponse{}, c.redactErr(fmt.Errorf("d1: http status %d: %s", status, truncateMsg(respBytes)))
+		}
+		return APIResponse{}, c.redactErr(fmt.Errorf("%w: d1: decode %s response: %v", provider.ErrAmbiguousStep, kind, err))
+	}
+	if !env.Success || status < 200 || status >= 300 {
+		msg := formatAPIErrors(env.Errors)
+		if msg == "" {
+			msg = fmt.Sprintf("http status %d", status)
+		}
+		return APIResponse{}, c.redactErr(fmt.Errorf("%w: d1 %s error: %s", provider.ErrDefiniteDBReject, kind, msg))
+	}
+	return env, nil
+}
+
 // Query executes a single SQL statement against Cloudflare D1 REST API v4 (D1-01A).
 func (c *Client) Query(ctx context.Context, sqlStmt string, params ...any) (QueryResult, error) {
 	if err := ValidateStatementLimits(sqlStmt, len(params)); err != nil {
@@ -399,21 +433,9 @@ func (c *Client) Query(ctx context.Context, sqlStmt string, params ...any) (Quer
 	if err != nil {
 		return QueryResult{}, err
 	}
-	var env APIResponse
-	dec := json.NewDecoder(bytes.NewReader(respBytes))
-	dec.UseNumber()
-	if err := dec.Decode(&env); err != nil {
-		if status < 200 || status >= 300 {
-			return QueryResult{}, c.redactErr(fmt.Errorf("d1: http status %d: %s", status, truncateMsg(respBytes)))
-		}
-		return QueryResult{}, c.redactErr(fmt.Errorf("%w: d1: decode api response: %v", provider.ErrAmbiguousStep, err))
-	}
-	if !env.Success || status < 200 || status >= 300 {
-		msg := formatAPIErrors(env.Errors)
-		if msg == "" {
-			msg = fmt.Sprintf("http status %d", status)
-		}
-		return QueryResult{}, c.redactErr(fmt.Errorf("%w: d1 api error: %s", provider.ErrDefiniteDBReject, msg))
+	env, err := c.decodeAPIResponse(respBytes, status, "api")
+	if err != nil {
+		return QueryResult{}, err
 	}
 	if len(env.Result) == 0 {
 		return QueryResult{Success: true}, nil
@@ -423,6 +445,28 @@ func (c *Client) Query(ctx context.Context, sqlStmt string, params ...any) (Quer
 		return qr, c.redactErr(fmt.Errorf("%w: d1 query failed", provider.ErrDefiniteDBReject))
 	}
 	return qr, nil
+}
+
+func normalizeBatchSQLPart(sqlStmt string) string {
+	return strings.TrimRight(strings.TrimSpace(sqlStmt), ";")
+}
+
+func combinedBatchSQLSize(parts []string) int {
+	nParts := 0
+	combinedLen := 0
+	for _, raw := range parts {
+		if part := normalizeBatchSQLPart(raw); part != "" {
+			if nParts > 0 {
+				combinedLen += 3 // "\n;\n"
+			}
+			combinedLen += len(part)
+			nParts++
+		}
+	}
+	if nParts > 1 {
+		combinedLen += 2 // "\n;"
+	}
+	return combinedLen
 }
 
 // Batch executes multiple SQL statements atomically via Cloudflare D1 REST API v4 (D1-01B).
@@ -443,7 +487,7 @@ func (c *Client) Batch(ctx context.Context, stmts []QueryRequest) ([]QueryResult
 
 	var parts []string
 	for i, st := range stmts {
-		trimmed := strings.TrimSpace(st.SQL)
+		trimmed := normalizeBatchSQLPart(st.SQL)
 		if trimmed == "" {
 			continue
 		}
@@ -472,21 +516,9 @@ func (c *Client) Batch(ctx context.Context, stmts []QueryRequest) ([]QueryResult
 	if err != nil {
 		return nil, err
 	}
-	var env APIResponse
-	dec := json.NewDecoder(bytes.NewReader(respBytes))
-	dec.UseNumber()
-	if err := dec.Decode(&env); err != nil {
-		if status < 200 || status >= 300 {
-			return nil, c.redactErr(fmt.Errorf("d1: http status %d: %s", status, truncateMsg(respBytes)))
-		}
-		return nil, c.redactErr(fmt.Errorf("%w: d1: decode batch response: %v", provider.ErrAmbiguousStep, err))
-	}
-	if !env.Success || status < 200 || status >= 300 {
-		msg := formatAPIErrors(env.Errors)
-		if msg == "" {
-			msg = fmt.Sprintf("http status %d", status)
-		}
-		return nil, c.redactErr(fmt.Errorf("%w: d1 batch error: %s", provider.ErrDefiniteDBReject, msg))
+	env, err := c.decodeAPIResponse(respBytes, status, "batch")
+	if err != nil {
+		return nil, err
 	}
 	for i, qr := range env.Result {
 		if !qr.Success {

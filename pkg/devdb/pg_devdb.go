@@ -31,50 +31,63 @@ func isPGScheme(raw string) bool {
 //
 // It never modifies or wipes devURL.
 func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) (warnings []string, err error) {
+	conn, warnings, err := validatePGDevURLKeepConn(ctx, devURL, targetURLs...)
+	if conn != nil {
+		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = conn.Close(cleanCtx)
+	}
+	return warnings, err
+}
+
+func validatePGDevURLKeepConn(ctx context.Context, devURL string, targetURLs ...string) (outConn *pgx.Conn, warnings []string, err error) {
 	if strings.TrimSpace(devURL) == "" {
-		return nil, fmt.Errorf("%w: --dev-url é obrigatório para avaliar arquivos SQL ou migrations em PostgreSQL", ErrInvalidDevURL)
+		return nil, nil, fmt.Errorf("%w: --dev-url é obrigatório para avaliar arquivos SQL ou migrations em PostgreSQL", ErrInvalidDevURL)
 	}
 	if IsDockerDevURL(devURL) {
 		if _, err := ParseDockerDevURL(devURL); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if _, err := DetectContainerRuntime(nil); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return nil, nil
+		return nil, nil, nil
 	}
 	if !isPGScheme(devURL) {
 		scheme := "<none>"
 		if idx := strings.Index(devURL, "://"); idx > 0 {
 			scheme = devURL[:idx]
 		}
-		return nil, fmt.Errorf("%w: --dev-url PostgreSQL deve usar esquema postgres:// ou postgresql:// (esquema recebido: %q)", ErrInvalidDevURL, scheme)
+		return nil, nil, fmt.Errorf("%w: --dev-url PostgreSQL deve usar esquema postgres:// ou postgresql:// (esquema recebido: %q)", ErrInvalidDevURL, scheme)
 	}
 
 	// PG-04: verify session pinning on a raw connection before opening provider session
 	probeConn, err := pgx.Connect(ctx, devURL)
 	if err != nil {
-		return nil, fmt.Errorf("%w: cannot connect to PostgreSQL dev database: %v", ErrInvalidDevURL, err)
+		return nil, nil, fmt.Errorf("%w: cannot connect to PostgreSQL dev database: %v", ErrInvalidDevURL, err)
 	}
+	keepConn := false
 	defer func() {
-		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		_ = probeConn.Close(cleanCtx)
+		if !keepConn {
+			cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = probeConn.Close(cleanCtx)
+		}
 	}()
 	if err := postgres.CheckSessionPinning(ctx, probeConn); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	p := postgres.New()
 	devSess, err := p.Open(ctx, devURL, provider.OpenOptions{ReadOnly: true})
 	if err != nil {
-		return nil, fmt.Errorf("%w: cannot open PostgreSQL dev database: %v", ErrInvalidDevURL, err)
+		return nil, nil, fmt.Errorf("%w: cannot open PostgreSQL dev database: %v", ErrInvalidDevURL, err)
 	}
 	defer devSess.Close(ctx)
 
 	devID, err := devSess.Identity(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: inspecting PostgreSQL dev identity: %v", ErrInvalidDevURL, err)
+		return nil, nil, fmt.Errorf("%w: inspecting PostgreSQL dev identity: %v", ErrInvalidDevURL, err)
 	}
 	if devID.ClusterID == "" {
 		warnings = append(warnings, "PG-03: ClusterID indisponível em --dev-url (pg_control_system() restrito); validação de unicidade usará advisory lock cruzado (PG-02)")
@@ -91,7 +104,7 @@ func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) 
 	probeKey := int64(h.Sum64())
 	var gotProbe bool
 	if err := probeConn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1)", probeKey).Scan(&gotProbe); err != nil || !gotProbe {
-		return nil, fmt.Errorf("%w: failed to acquire PG-02 probe advisory lock on dev database: %v", ErrInvalidDevURL, err)
+		return nil, nil, fmt.Errorf("%w: failed to acquire PG-02 probe advisory lock on dev database: %v", ErrInvalidDevURL, err)
 	}
 	defer func() {
 		cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -107,7 +120,7 @@ func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) 
 		tConn, cErr := pgx.Connect(ctx, tURL)
 		if cErr != nil {
 			if devID.ClusterID == "" {
-				return nil, fmt.Errorf("%w: PG-02 fail-closed: ClusterID indisponível e não foi possível conectar ao target para verificação cruzada: %v", ErrInvalidDevURL, cErr)
+				return nil, nil, fmt.Errorf("%w: PG-02 fail-closed: ClusterID indisponível e não foi possível conectar ao target para verificação cruzada: %v", ErrInvalidDevURL, cErr)
 			}
 			continue
 		}
@@ -124,7 +137,7 @@ func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) 
 						defer cancel()
 						_ = tConn.Close(c)
 					}()
-					return nil, fmt.Errorf("%w: --dev-url e target apontam para o mesmo banco PostgreSQL (%s)", ErrDevSameAsTarget, devID.DatabaseID)
+					return nil, nil, fmt.Errorf("%w: --dev-url e target apontam para o mesmo banco PostgreSQL (%s)", ErrDevSameAsTarget, devID.DatabaseID)
 				}
 			}
 			if devID.ClusterID == tClusterID {
@@ -142,7 +155,7 @@ func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) 
 				_ = tConn.Close(c)
 			}()
 			if devID.ClusterID == "" || tClusterID == "" {
-				return nil, fmt.Errorf("%w: PG-02 fail-closed: falha ao iniciar probe de advisory lock no target: %v", ErrInvalidDevURL, txErr)
+				return nil, nil, fmt.Errorf("%w: PG-02 fail-closed: falha ao iniciar probe de advisory lock no target: %v", ErrInvalidDevURL, txErr)
 			}
 			continue
 		}
@@ -160,24 +173,25 @@ func ValidatePGDevURL(ctx context.Context, devURL string, targetURLs ...string) 
 		}()
 		if qErr != nil {
 			if devID.ClusterID == "" || tClusterID == "" {
-				return nil, fmt.Errorf("%w: PG-02 fail-closed: falha ao verificar advisory lock cruzado no target: %v", ErrInvalidDevURL, qErr)
+				return nil, nil, fmt.Errorf("%w: PG-02 fail-closed: falha ao verificar advisory lock cruzado no target: %v", ErrInvalidDevURL, qErr)
 			}
 			continue
 		}
 		if !canLock {
-			return nil, fmt.Errorf("%w: --dev-url e target compartilham o mesmo banco PostgreSQL (detectado via advisory lock cruzado PG-02)", ErrDevSameAsTarget)
+			return nil, nil, fmt.Errorf("%w: --dev-url e target compartilham o mesmo banco PostgreSQL (detectado via advisory lock cruzado PG-02)", ErrDevSameAsTarget)
 		}
 	}
 
 	// PG-02: dev DB MUST be empty
 	empty, err := devSess.Inspector().IsEmptyForDev(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("%w: inspecting PostgreSQL dev emptiness: %v", ErrInvalidDevURL, err)
+		return nil, nil, fmt.Errorf("%w: inspecting PostgreSQL dev emptiness: %v", ErrInvalidDevURL, err)
 	}
 	if !empty {
-		return nil, fmt.Errorf("%w: banco PostgreSQL em --dev-url já contém objetos de schema", ErrDevNotEmpty)
+		return nil, nil, fmt.Errorf("%w: banco PostgreSQL em --dev-url já contém objetos de schema", ErrDevNotEmpty)
 	}
-	return warnings, nil
+	keepConn = true
+	return probeConn, warnings, nil
 }
 
 // EvalPGSQL validates devURL (PG-02, PG-03, PG-04) and evaluates sqlChunks inside a
@@ -201,9 +215,21 @@ func EvalPGLabeledSQL(ctx context.Context, devURL string, stmts []postgres.Label
 		defer cleanup()
 		devURL = dsn
 	}
-	warnings, err := ValidatePGDevURL(ctx, devURL, targetURLs...)
+	conn, warnings, err := validatePGDevURLKeepConn(ctx, devURL, targetURLs...)
 	if err != nil {
 		return nil, warnings, err
+	}
+	if conn != nil {
+		defer func() {
+			cleanCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = conn.Close(cleanCtx)
+		}()
+		realm, err := postgres.EvalSQLStatementsDevOnConn(ctx, conn, devURL, stmts, true)
+		if err != nil {
+			return nil, warnings, err
+		}
+		return realm, warnings, nil
 	}
 	realm, err := postgres.EvalSQLStatementsDev(ctx, devURL, stmts)
 	if err != nil {

@@ -44,7 +44,7 @@ func defaultSchemaForDialect(dialect string) string {
 
 func isPGDialect(dialect string) bool {
 	d := strings.ToLower(strings.TrimSpace(dialect))
-	return d == "postgres" || d == "postgresql"
+	return d == "postgres" || d == "postgresql" || d == "pg"
 }
 
 // LoadSQLite loads a schema.Realm from a SQLite URI.

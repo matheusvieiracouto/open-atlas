@@ -247,6 +247,17 @@ func hasViewIncludePattern(pats []filterPattern, schemaName string) bool {
 }
 
 func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*schema.Realm, error) {
+	return filterRealmStrictForDialect(r, "sqlite", schemas, excludes, includes)
+}
+
+func filterRealmStrictForDialect(r *schema.Realm, dialect string, schemas, excludes, includes []string) (*schema.Realm, error) {
+	ci := !strings.EqualFold(dialect, "postgres")
+	normIdent := func(s string) string {
+		if ci {
+			return strings.ToLower(s)
+		}
+		return s
+	}
 	if r == nil {
 		r = &schema.Realm{Schemas: []*schema.Schema{{Name: "main"}}}
 	}
@@ -337,21 +348,21 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 	hasTrgInc := hasResourcePatternForType(incPats, "trigger")
 
 	// Track excluded tables and columns across the entire realm for cross-schema & cross-table FK cascading.
-	removedTables := make(map[string]map[string]bool)          // lower(schema) -> lower(table) -> true
-	removedCols := make(map[string]map[string]map[string]bool) // lower(schema) -> lower(table) -> lower(col) -> true
+	removedTables := make(map[string]map[string]bool)
+	removedCols := make(map[string]map[string]map[string]bool)
 	markRemovedTable := func(scName, tblName string) {
-		sk := strings.ToLower(scName)
+		sk := normIdent(scName)
 		if removedTables[sk] == nil {
 			removedTables[sk] = make(map[string]bool)
 		}
-		removedTables[sk][strings.ToLower(tblName)] = true
+		removedTables[sk][normIdent(tblName)] = true
 	}
 	markRemovedCols := func(scName, tblName string, rem map[string]bool) {
-		sk := strings.ToLower(scName)
+		sk := normIdent(scName)
 		if removedCols[sk] == nil {
 			removedCols[sk] = make(map[string]map[string]bool)
 		}
-		removedCols[sk][strings.ToLower(tblName)] = rem
+		removedCols[sk][normIdent(tblName)] = rem
 	}
 	for _, sc := range r.Schemas {
 		if len(schemaSet) > 0 && !schemaSet[strings.ToLower(sc.Name)] {
@@ -418,11 +429,11 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 			var cols []*schema.Column
 			for _, col := range tbl.Columns {
 				if hasColInc && !matchesAnyResource(incPats, sc.Name, tbl.Name, col.Name, "column") {
-					rem[strings.ToLower(col.Name)] = true
+					rem[normIdent(col.Name)] = true
 					continue
 				}
 				if matchesAnyResource(excPats, sc.Name, tbl.Name, col.Name, "column") {
-					rem[strings.ToLower(col.Name)] = true
+					rem[normIdent(col.Name)] = true
 					continue
 				}
 				cols = append(cols, col)
@@ -441,7 +452,7 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 			if ntbl.PrimaryKey != nil && len(rem) > 0 {
 				var pkCols []string
 				for _, c := range ntbl.PrimaryKey.Columns {
-					if !rem[strings.ToLower(c)] {
+					if !rem[normIdent(c)] {
 						pkCols = append(pkCols, c)
 					}
 				}
@@ -463,7 +474,7 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 				if matchesAnyResource(excPats, sc.Name, tbl.Name, idx.Name, "index") {
 					continue
 				}
-				if indexUsesRemovedCol(idx, rem) {
+				if indexUsesRemovedCol(idx, rem, ci) {
 					continue
 				}
 				idxs = append(idxs, idx)
@@ -479,7 +490,7 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 				if matchesAnyResource(excPats, sc.Name, tbl.Name, fk.Name, "fk") {
 					continue
 				}
-				if fkUsesRemovedCol(fk.Columns, rem) {
+				if fkUsesRemovedCol(fk.Columns, rem, ci) {
 					continue
 				}
 				fks = append(fks, fk)
@@ -495,7 +506,7 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 				if matchesAnyResource(excPats, sc.Name, tbl.Name, chk.Name, "check") {
 					continue
 				}
-				if checkUsesRemovedCol(chk.Expr, rem) {
+				if checkUsesRemovedCol(chk.Expr, rem, ci) {
 					continue
 				}
 				chks = append(chks, chk)
@@ -538,15 +549,15 @@ func filterRealmStrict(r *schema.Realm, schemas, excludes, includes []string) (*
 			for _, tbl := range nsc.Tables {
 				var kept []*schema.ForeignKey
 				for _, fk := range tbl.ForeignKeys {
-					refSchema := strings.ToLower(fk.RefSchema)
+					refSchema := normIdent(fk.RefSchema)
 					if refSchema == "" {
-						refSchema = strings.ToLower(nsc.Name)
+						refSchema = normIdent(nsc.Name)
 					}
-					refTbl := strings.ToLower(fk.RefTable)
+					refTbl := normIdent(fk.RefTable)
 					if removedTables[refSchema][refTbl] {
 						continue
 					}
-					if refRem := removedCols[refSchema][refTbl]; len(refRem) > 0 && fkUsesRemovedCol(fk.RefColumns, refRem) {
+					if refRem := removedCols[refSchema][refTbl]; len(refRem) > 0 && fkUsesRemovedCol(fk.RefColumns, refRem, ci) {
 						continue
 					}
 					kept = append(kept, fk)
@@ -569,19 +580,32 @@ func cloneTableShallow(t *schema.Table) *schema.Table {
 	return &cp
 }
 
-func indexUsesRemovedCol(idx *schema.Index, rem map[string]bool) bool {
+func indexUsesRemovedCol(idx *schema.Index, rem map[string]bool, ci bool) bool {
 	if len(rem) == 0 {
 		return false
 	}
 	for _, p := range idx.Parts {
-		if p.Column != "" && rem[strings.ToLower(p.Column)] {
+		if p.Column == "" {
+			continue
+		}
+		k := p.Column
+		if ci {
+			k = strings.ToLower(k)
+		}
+		if rem[k] {
 			return true
 		}
 	}
 	return false
 }
 
-func checkUsesRemovedCol(expr string, rem map[string]bool) bool {
+func checkUsesRemovedCol(expr string, rem map[string]bool, ci bool) bool {
+	match := func(id string) bool {
+		if ci {
+			return rem[strings.ToLower(id)]
+		}
+		return rem[id]
+	}
 	if len(rem) == 0 || strings.TrimSpace(expr) == "" {
 		return false
 	}
@@ -608,7 +632,7 @@ func checkUsesRemovedCol(expr string, rem map[string]bool) bool {
 			start := i + 1
 			for i++; i < len(expr) && expr[i] != q; i++ {
 			}
-			if i > start && rem[strings.ToLower(expr[start:i])] {
+			if i > start && match(expr[start:i]) {
 				return true
 			}
 			continue
@@ -618,7 +642,7 @@ func checkUsesRemovedCol(expr string, rem map[string]bool) bool {
 			for i+1 < len(expr) && ((expr[i+1] >= 'a' && expr[i+1] <= 'z') || (expr[i+1] >= 'A' && expr[i+1] <= 'Z') || (expr[i+1] >= '0' && expr[i+1] <= '9') || expr[i+1] == '_') {
 				i++
 			}
-			if rem[strings.ToLower(expr[start:i+1])] {
+			if match(expr[start:i+1]) {
 				return true
 			}
 		}
@@ -626,12 +650,16 @@ func checkUsesRemovedCol(expr string, rem map[string]bool) bool {
 	return false
 }
 
-func fkUsesRemovedCol(cols []string, rem map[string]bool) bool {
+func fkUsesRemovedCol(cols []string, rem map[string]bool, ci bool) bool {
 	if len(rem) == 0 {
 		return false
 	}
 	for _, c := range cols {
-		if rem[strings.ToLower(c)] {
+		k := c
+		if ci {
+			k = strings.ToLower(k)
+		}
+		if rem[k] {
 			return true
 		}
 	}

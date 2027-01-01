@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/url"
@@ -123,17 +122,12 @@ func runRestore(ctx context.Context, args []string, stdout, _ io.Writer) error {
 	restored = true
 
 	if strings.EqualFold(format, "json") {
-		b, err := json.MarshalIndent(restoreReport{
+		return writeJSONOutput(stdout, restoreReport{
 			Status:      "restored",
 			Target:      res.TargetPath,
 			Source:      res.SourcePath,
 			PagesCopied: res.PagesCopied,
-		}, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(b))
-		return err
+		})
 	}
 	fmt.Fprintf(stdout, "Restored %s from %s (%d pages copied, integrity verified)\n", res.TargetPath, res.SourcePath, res.PagesCopied)
 	return nil

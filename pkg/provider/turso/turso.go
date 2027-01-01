@@ -82,13 +82,14 @@ func (p *Provider) Open(ctx context.Context, rawDSN string, opts provider.OpenOp
 }
 
 type session struct {
-	mu         sync.RWMutex
-	opWG       sync.WaitGroup
-	dsn        DSN
-	base       provider.Session
-	syncClient SyncClient
-	readOnly   bool
-	closed     bool
+	mu             sync.RWMutex
+	opWG           sync.WaitGroup
+	dsn            DSN
+	base           provider.Session
+	syncClient     SyncClient
+	cachedIdentity *provider.TargetIdentity
+	readOnly       bool
+	closed         bool
 }
 
 func (s *session) beginOp() error {
@@ -131,12 +132,22 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 		return provider.TargetIdentity{}, err
 	}
 	defer s.endOp()
+	offline := s.syncClient != nil && !s.syncClient.IsConnected(ctx)
+	if !offline {
+		s.mu.RLock()
+		if s.cachedIdentity != nil {
+			cp := *s.cachedIdentity
+			s.mu.RUnlock()
+			return cp, nil
+		}
+		s.mu.RUnlock()
+	}
 	caps := DetectCapabilities(ctx, s.base, s.readOnly, s.syncClient)
 	transportName := "turso-http"
 	if s.dsn.Transport == libsql.TransportWS {
 		transportName = "turso-ws"
 	}
-	return provider.TargetIdentity{
+	id := provider.TargetIdentity{
 		Dialect:       "sqlite",
 		Engine:        EngineName,
 		EngineVersion: caps.EngineVersion,
@@ -165,7 +176,14 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 			Rebuild:  "sqlite-12-step",
 			Recovery: "pitr-manual",
 		},
-	}, nil
+	}
+	if !offline {
+		s.mu.Lock()
+		cp := id
+		s.cachedIdentity = &cp
+		s.mu.Unlock()
+	}
+	return id, nil
 }
 
 func (s *session) Inspector() provider.Inspector           { return s }

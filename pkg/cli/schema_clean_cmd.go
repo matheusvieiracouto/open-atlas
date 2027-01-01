@@ -94,7 +94,7 @@ func runSchemaClean(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return fmt.Errorf("schema clean: inspecionar destino: %w", err)
 	}
-	currentRealm, err = filterRealmStrict(currentRealm, schemas, nil, nil)
+	currentRealm, err = filterRealmStrictForDialect(currentRealm, dialect, schemas, nil, nil)
 	if err != nil {
 		return err
 	}

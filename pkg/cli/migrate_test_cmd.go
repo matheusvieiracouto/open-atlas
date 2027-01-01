@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -157,11 +156,7 @@ func runMigrateTest(ctx context.Context, args []string, stdout, _ io.Writer) err
 	}
 
 	if strings.EqualFold(format, "json") {
-		b, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintln(stdout, string(b)); err != nil {
+		if err := writeJSONOutput(stdout, rep); err != nil {
 			return err
 		}
 	} else {

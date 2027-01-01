@@ -157,22 +157,12 @@ func (r *d1Renderer) RenderGroups(ctx context.Context, req plan.PlanRequest) ([]
 			ops = append(ops, op)
 		}
 		if len(ops) > 1 {
-			nParts := 0
-			combinedLen := 0
-			for _, op := range ops {
-				if s := strings.TrimRight(strings.TrimSpace(op.SQL), ";"); s != "" {
-					if nParts > 0 {
-						combinedLen += 3 // "\n;\n"
-					}
-					combinedLen += len(s)
-					nParts++
-				}
+			partSQLs := make([]string, len(ops))
+			for j, op := range ops {
+				partSQLs[j] = op.SQL
 			}
-			if nParts > 1 {
-				combinedLen += 2 // "\n;"
-				if combinedLen > MaxStatementBytes {
-					return nil, fmt.Errorf("%w: combined D1 batch group %d SQL size %d bytes exceeds %d bytes (100 KB)", ErrLimitExceeded, i+1, combinedLen, MaxStatementBytes)
-				}
+			if combinedLen := combinedBatchSQLSize(partSQLs); combinedLen > MaxStatementBytes {
+				return nil, fmt.Errorf("%w: combined D1 batch group %d SQL size %d bytes exceeds %d bytes (100 KB)", ErrLimitExceeded, i+1, combinedLen, MaxStatementBytes)
 			}
 		}
 		g.ID = fmt.Sprintf("d1-batch-%d", i+1)
@@ -201,12 +191,13 @@ func findTableInRealm(realm *schema.Realm, schemaName, tableName string) *schema
 }
 
 type session struct {
-	mu           sync.RWMutex
-	dsn          DSN
-	client       *Client
-	lastBookmark *TimeTravelBookmark
-	readOnly     bool
-	closed       bool
+	mu             sync.RWMutex
+	dsn            DSN
+	client         *Client
+	lastBookmark   *TimeTravelBookmark
+	cachedIdentity *provider.TargetIdentity
+	readOnly       bool
+	closed         bool
 }
 
 func (s *session) ensureWritable() error {
@@ -273,13 +264,22 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 	if err := s.ensureOpen(); err != nil {
 		return provider.TargetIdentity{}, err
 	}
+	s.mu.RLock()
+	if s.cachedIdentity != nil {
+		cp := *s.cachedIdentity
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
 	version := "cloudflare-d1-rest-v4"
+	probed := false
 	if qr, err := s.client.Query(ctx, "SELECT sqlite_version() AS v"); err == nil && len(qr.Results) > 0 {
 		if v, ok := qr.Results[0]["v"]; ok && v != nil {
 			version = "cloudflare-d1 (sqlite " + fmt.Sprint(v) + ")"
+			probed = true
 		}
 	}
-	return provider.TargetIdentity{
+	id := provider.TargetIdentity{
 		Dialect:       "sqlite",
 		Engine:        "cloudflare-d1",
 		EngineVersion: version,
@@ -308,7 +308,14 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 			Rebuild:  "blocked-if-fk-cascade",
 			Recovery: "pitr-manual",
 		},
-	}, nil
+	}
+	if probed {
+		s.mu.Lock()
+		cp := id
+		s.cachedIdentity = &cp
+		s.mu.Unlock()
+	}
+	return id, nil
 }
 
 func (s *session) Inspector() provider.Inspector           { return s }
@@ -406,7 +413,7 @@ func (s *session) InspectSchema(ctx context.Context, name string, opts provider.
 		if !opts.IncludeSystem && (IsInternalTable(objName) || IsInternalTable(tblName) || isShadowTable(objName) || isShadowTable(tblName)) {
 			continue
 		}
-		if strings.EqualFold(objType, "table") && containsCreateVirtualTableSQL(ddl) {
+		if strings.EqualFold(objType, "table") && vtabNames[strings.ToLower(objName)] {
 			virtualTables = append(virtualTables, schema.UnsupportedObject{
 				Kind:   "virtual_table",
 				Name:   objName,
@@ -667,6 +674,8 @@ func (s *session) ListRevisions(ctx context.Context) ([]provider.Revision, error
 				rev.ExecutedAt = p
 			} else if p, pErr := time.Parse(time.RFC3339, ts); pErr == nil {
 				rev.ExecutedAt = p
+			} else {
+				return nil, fmt.Errorf("d1: parse executed_at %q for version %q: %w", ts, rev.Version, pErr)
 			}
 		}
 		rev.ExecutionTimeNS = int64Field(row, "execution_time")
@@ -688,6 +697,13 @@ func (s *session) ListRevisionsTx(ctx context.Context, tx provider.TxHandle) ([]
 	return s.ListRevisions(ctx)
 }
 
+func d1SQLStringLiteral(v string) (string, error) {
+	if strings.IndexByte(v, 0) >= 0 {
+		return "", fmt.Errorf("d1: SQL string literal contains NUL byte")
+	}
+	return "'" + strings.ReplaceAll(v, "'", "''") + "'", nil
+}
+
 func (s *session) RecordApplied(ctx context.Context, tx provider.TxHandle, rev provider.Revision) error {
 	if err := s.ensureWritable(); err != nil {
 		return err
@@ -698,35 +714,59 @@ func (s *session) RecordApplied(ctx context.Context, tx provider.TxHandle, rev p
 	if rev.ExecutedAt.IsZero() {
 		rev.ExecutedAt = time.Now().UTC()
 	}
-	phJSON, err := json.Marshal(rev.PartialHashes)
-	if err != nil {
-		return fmt.Errorf("d1: encode partial_hashes for version %q: %w", rev.Version, err)
+	phLit := "NULL"
+	var phArg any
+	if len(rev.PartialHashes) > 0 && rev.Applied < rev.Total {
+		phJSON, err := json.Marshal(rev.PartialHashes)
+		if err != nil {
+			return fmt.Errorf("d1: encode partial_hashes for version %q: %w", rev.Version, err)
+		}
+		phArg = string(phJSON)
+		phLit, err = d1SQLStringLiteral(string(phJSON))
+		if err != nil {
+			return err
+		}
+	}
+	execAtStr := rev.ExecutedAt.UTC().Format(time.RFC3339Nano)
+	if tx != nil {
+		// D1 multi-statement HTTP batches cannot mix bound parameters across concatenated statements.
+		// Render safely-escaped SQLite literals so DDL + revision INSERT execute atomically in 1 batch.
+		verLit, err := d1SQLStringLiteral(rev.Version)
+		if err != nil {
+			return err
+		}
+		descLit, err := d1SQLStringLiteral(rev.Description)
+		if err != nil {
+			return err
+		}
+		execAtLit, err := d1SQLStringLiteral(execAtStr)
+		if err != nil {
+			return err
+		}
+		hashLit, err := d1SQLStringLiteral(rev.Hash)
+		if err != nil {
+			return err
+		}
+		opLit, err := d1SQLStringLiteral(rev.OperatorVersion)
+		if err != nil {
+			return err
+		}
+		inlineSQL := fmt.Sprintf(
+			`INSERT INTO atlas_schema_revisions (version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version) VALUES (%s, %s, %d, %d, %d, %s, %d, NULL, NULL, %s, %s, %s)`,
+			verLit, descLit, rev.Type, rev.Applied, rev.Total,
+			execAtLit, rev.ExecutionTimeNS, hashLit, phLit, opLit,
+		)
+		return tx.Exec(ctx, inlineSQL)
 	}
 	q := `
 		INSERT INTO atlas_schema_revisions
 			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
-		ON CONFLICT(version) DO UPDATE SET
-			description=excluded.description,
-			type=excluded.type,
-			applied=excluded.applied,
-			total=excluded.total,
-			executed_at=excluded.executed_at,
-			execution_time=excluded.execution_time,
-			error=NULL,
-			error_stmt=NULL,
-			hash=excluded.hash,
-			partial_hashes=excluded.partial_hashes,
-			operator_version=excluded.operator_version`
-	args := []any{
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`
+	return s.ExecNonTx(ctx, q,
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
-		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS,
-		rev.Hash, string(phJSON), rev.OperatorVersion,
-	}
-	if tx != nil {
-		return tx.Exec(ctx, q, args...)
-	}
-	return s.ExecNonTx(ctx, q, args...)
+		execAtStr, rev.ExecutionTimeNS,
+		rev.Hash, phArg, rev.OperatorVersion,
+	)
 }
 
 func (s *session) RecordInProgress(ctx context.Context, rev provider.Revision) error {
@@ -765,42 +805,123 @@ func (s *session) RecordStepApplied(ctx context.Context, version string, applied
 	if err := s.ensureWritable(); err != nil {
 		return err
 	}
-	qr, err := s.client.Query(ctx, `SELECT COALESCE(partial_hashes, '[]') AS partial_hashes FROM atlas_schema_revisions WHERE version = ?`, version)
+	qr, err := s.client.Query(ctx, `
+		UPDATE atlas_schema_revisions
+		SET applied = ?,
+		    execution_time = execution_time + ?,
+		    partial_hashes = CASE
+		        WHEN ? >= total THEN NULL
+		        WHEN ? != '' THEN json_insert(CASE WHEN partial_hashes IS NOT NULL AND json_valid(partial_hashes) AND json_type(partial_hashes) = 'array' THEN partial_hashes ELSE '[]' END, '$[#]', ?)
+		        ELSE partial_hashes
+		    END,
+		    error = CASE WHEN ? >= total THEN NULL ELSE 'stratum:in_progress' END,
+		    error_stmt = NULL
+		WHERE version = ?`,
+		applied, elapsedNS, applied, stmtHash, stmtHash, applied, version,
+	)
 	if err != nil {
 		return err
 	}
-	var hashes []string
-	if len(qr.Results) > 0 {
-		raw := strings.TrimSpace(strField(qr.Results[0], "partial_hashes"))
-		if raw != "" {
-			if err := json.Unmarshal([]byte(raw), &hashes); err != nil {
-				return fmt.Errorf("d1: corrupt partial_hashes JSON for version %s: %w", version, err)
-			}
-		}
+	s.recordBookmarkFromMeta(qr.Meta)
+	if qr.Meta.Changes == 0 {
+		return fmt.Errorf("d1: RecordStepApplied updated 0 rows for version %q", version)
 	}
-	if stmtHash != "" {
-		hashes = append(hashes, stmtHash)
-	}
-	phJSON, err := json.Marshal(hashes)
-	if err != nil {
-		return fmt.Errorf("d1: encode partial_hashes for version %q: %w", version, err)
-	}
-	return s.ExecNonTx(ctx, `
-		UPDATE atlas_schema_revisions
-		SET applied = ?, execution_time = ?, partial_hashes = ?, error = NULL, error_stmt = NULL
-		WHERE version = ?`,
-		applied, elapsedNS, string(phJSON), version,
-	)
+	return nil
 }
 
 func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle, rev provider.Revision, stmtHash string) error {
 	if err := s.ensureWritable(); err != nil {
 		return err
 	}
-	if stmtHash != "" {
-		rev.PartialHashes = append(append([]string{}, rev.PartialHashes...), stmtHash)
+	if rev.Type == 0 {
+		rev.Type = provider.RevisionTypeExecute
 	}
-	return s.RecordApplied(ctx, tx, rev)
+	if rev.ExecutedAt.IsZero() {
+		rev.ExecutedAt = time.Now().UTC()
+	}
+	var phVal any
+	var errVal any
+	phLit := "NULL"
+	errLit := "NULL"
+	if rev.Applied < rev.Total {
+		errVal = "stratum:in_progress"
+		errLit = "'stratum:in_progress'"
+		if stmtHash != "" {
+			b, err := json.Marshal([]string{stmtHash})
+			if err != nil {
+				return fmt.Errorf("d1: encode partial_hashes for version %q: %w", rev.Version, err)
+			}
+			phVal = string(b)
+			phLit, err = d1SQLStringLiteral(string(b))
+			if err != nil {
+				return err
+			}
+		}
+	}
+	execAtStr := rev.ExecutedAt.UTC().Format(time.RFC3339Nano)
+	if tx != nil {
+		verLit, err := d1SQLStringLiteral(rev.Version)
+		if err != nil {
+			return err
+		}
+		descLit, err := d1SQLStringLiteral(rev.Description)
+		if err != nil {
+			return err
+		}
+		execAtLit, err := d1SQLStringLiteral(execAtStr)
+		if err != nil {
+			return err
+		}
+		hashLit, err := d1SQLStringLiteral(rev.Hash)
+		if err != nil {
+			return err
+		}
+		opLit, err := d1SQLStringLiteral(rev.OperatorVersion)
+		if err != nil {
+			return err
+		}
+		stmtHashLit, err := d1SQLStringLiteral(stmtHash)
+		if err != nil {
+			return err
+		}
+		inlineSQL := fmt.Sprintf(`
+		INSERT INTO atlas_schema_revisions
+			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
+		VALUES (%s, %s, %d, %d, %d, %s, %d, %s, NULL, %s, %s, %s)
+		ON CONFLICT(version) DO UPDATE SET
+			applied = excluded.applied,
+			execution_time = atlas_schema_revisions.execution_time + excluded.execution_time,
+			partial_hashes = CASE
+				WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL
+				WHEN %s != '' THEN json_insert(CASE WHEN atlas_schema_revisions.partial_hashes IS NOT NULL AND json_valid(atlas_schema_revisions.partial_hashes) AND json_type(atlas_schema_revisions.partial_hashes) = 'array' THEN atlas_schema_revisions.partial_hashes ELSE '[]' END, '$[#]', %s)
+				ELSE atlas_schema_revisions.partial_hashes
+			END,
+			error = CASE WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL ELSE 'stratum:in_progress' END,
+			error_stmt = NULL`,
+			verLit, descLit, rev.Type, rev.Applied, rev.Total,
+			execAtLit, rev.ExecutionTimeNS, errLit, hashLit, phLit, opLit,
+			stmtHashLit, stmtHashLit,
+		)
+		return tx.Exec(ctx, inlineSQL)
+	}
+	return s.ExecNonTx(ctx, `
+		INSERT INTO atlas_schema_revisions
+			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+		ON CONFLICT(version) DO UPDATE SET
+			applied = excluded.applied,
+			execution_time = atlas_schema_revisions.execution_time + excluded.execution_time,
+			partial_hashes = CASE
+				WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL
+				WHEN ? != '' THEN json_insert(CASE WHEN atlas_schema_revisions.partial_hashes IS NOT NULL AND json_valid(atlas_schema_revisions.partial_hashes) AND json_type(atlas_schema_revisions.partial_hashes) = 'array' THEN atlas_schema_revisions.partial_hashes ELSE '[]' END, '$[#]', ?)
+				ELSE atlas_schema_revisions.partial_hashes
+			END,
+			error = CASE WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL ELSE 'stratum:in_progress' END,
+			error_stmt = NULL`,
+		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
+		execAtStr, rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion,
+		stmtHash, stmtHash,
+	)
 }
 
 func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) error {
@@ -822,11 +943,11 @@ func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) erro
 			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(version) DO UPDATE SET
-			applied=excluded.applied,
-			execution_time=excluded.execution_time,
+			applied=CASE WHEN excluded.applied > 0 THEN excluded.applied ELSE atlas_schema_revisions.applied END,
+			execution_time=atlas_schema_revisions.execution_time + excluded.execution_time,
 			error=excluded.error,
 			error_stmt=excluded.error_stmt,
-			partial_hashes=excluded.partial_hashes`,
+			partial_hashes=CASE WHEN excluded.partial_hashes IS NOT NULL AND excluded.partial_hashes != 'null' AND excluded.partial_hashes != '[]' THEN excluded.partial_hashes ELSE atlas_schema_revisions.partial_hashes END`,
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
 		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS,
 		rev.Error, rev.ErrorStmt, rev.Hash, string(phJSON), rev.OperatorVersion,
@@ -864,4 +985,3 @@ func int64Field(row map[string]any, key string) int64 {
 	}
 }
 
-// Keep errors package referenced cleanly.

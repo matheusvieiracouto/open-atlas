@@ -242,3 +242,66 @@ type wsResponse struct {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// UnmarshalJSON decodes both real Hrana v2 HTTP ("type":"batch" with "result": BatchResult)
+// and legacy/mock ("batch_result": BatchResult) wire shapes.
+func (r *StreamResponse) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Type        string          `json:"type"`
+		Result      json.RawMessage `json:"result,omitempty"`
+		BatchResult *BatchResult    `json:"batch_result,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Type = raw.Type
+	r.Result = nil
+	r.Batch = raw.BatchResult
+	if len(raw.Result) > 0 && string(raw.Result) != "null" {
+		if raw.Type == "batch" {
+			var br BatchResult
+			if err := json.Unmarshal(raw.Result, &br); err != nil {
+				return err
+			}
+			r.Batch = &br
+		} else {
+			var sr StmtResult
+			if err := json.Unmarshal(raw.Result, &sr); err != nil {
+				return err
+			}
+			r.Result = &sr
+		}
+	}
+	return nil
+}
+
+// UnmarshalJSON decodes both "result" and "batch_result" for WebSocket Hrana batch responses.
+func (r *wsResponse) UnmarshalJSON(data []byte) error {
+	var raw struct {
+		Type        string          `json:"type"`
+		Result      json.RawMessage `json:"result,omitempty"`
+		BatchResult *BatchResult    `json:"batch_result,omitempty"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	r.Type = raw.Type
+	r.Result = nil
+	r.BatchResult = raw.BatchResult
+	if len(raw.Result) > 0 && string(raw.Result) != "null" {
+		if raw.Type == "batch" {
+			var br BatchResult
+			if err := json.Unmarshal(raw.Result, &br); err != nil {
+				return err
+			}
+			r.BatchResult = &br
+		} else {
+			var sr StmtResult
+			if err := json.Unmarshal(raw.Result, &sr); err != nil {
+				return err
+			}
+			r.Result = &sr
+		}
+	}
+	return nil
+}

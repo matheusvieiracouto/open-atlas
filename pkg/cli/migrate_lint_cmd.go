@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
@@ -148,11 +147,7 @@ func runMigrateLint(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 
 	if strings.EqualFold(format, "json") {
-		b, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintln(stdout, string(b)); err != nil {
+		if err := writeJSONOutput(stdout, rep); err != nil {
 			return err
 		}
 	} else {

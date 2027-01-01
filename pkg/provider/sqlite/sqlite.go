@@ -1222,6 +1222,13 @@ type session struct {
 	readOnly            bool
 	stmtTimeout         time.Duration
 	allowInternalVacuum *atomic.Bool
+	activeTx            bool
+}
+
+func (s *session) clearActiveTx() {
+	s.mu.Lock()
+	s.activeTx = false
+	s.mu.Unlock()
 }
 
 func (s *session) withStmtTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -1695,10 +1702,13 @@ func (s *session) ProbeActiveLock(_ context.Context, _ int64) (bool, provider.Un
 }
 
 func (s *session) BeginAtomic(ctx context.Context) (provider.TxHandle, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return nil, provider.ErrSessionClosed
+	}
+	if s.activeTx {
+		return nil, fmt.Errorf("sqlite: a transaction is already active on migration connection")
 	}
 	if !s.isMemory && !s.readOnly {
 		if _, err := s.checkNoHardlinksLocked(); err != nil {
@@ -1717,6 +1727,7 @@ func (s *session) BeginAtomic(ctx context.Context) (provider.TxHandle, error) {
 		_, _ = s.migConn.ExecContext(context.WithoutCancel(ctx), "ROLLBACK")
 		return nil, fmt.Errorf("sqlite: create transaction identity savepoint: %w", err)
 	}
+	s.activeTx = true
 	return &immediateTxHandle{sess: s, conn: s.migConn, stmtTimeout: s.stmtTimeout, spName: spName}, nil
 }
 
@@ -1930,6 +1941,7 @@ func (s *session) ExecuteTypedOp(ctx context.Context, _ provider.TxHandle, op pl
 func (s *session) DiscardMigrationConn() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.activeTx = false
 	if s.migConn != nil {
 		err := s.migConn.Close()
 		s.migConn = nil
@@ -1960,8 +1972,8 @@ func (s *session) EnsureTable(ctx context.Context, tx provider.TxHandle) error {
 	if tx != nil {
 		return tx.Exec(ctx, createRevisionsSQL)
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return provider.ErrSessionClosed
 	}
@@ -2071,8 +2083,8 @@ func (s *session) RecordApplied(ctx context.Context, tx provider.TxHandle, rev p
 	if tx != nil {
 		return tx.Exec(ctx, q, args...)
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return provider.ErrSessionClosed
 	}
@@ -2081,8 +2093,8 @@ func (s *session) RecordApplied(ctx context.Context, tx provider.TxHandle, rev p
 }
 
 func (s *session) RecordInProgress(ctx context.Context, rev provider.Revision) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return provider.ErrSessionClosed
 	}
@@ -2109,49 +2121,28 @@ func (s *session) RecordInProgress(ctx context.Context, rev provider.Revision) e
 }
 
 func (s *session) RecordStepApplied(ctx context.Context, version string, applied int, stmtHash string, elapsedNS int64) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return provider.ErrSessionClosed
 	}
-	var total int
-	var partialJSON string
-	err := s.migConn.QueryRowContext(ctx,
-		`SELECT total, COALESCE(partial_hashes, '[]') FROM atlas_schema_revisions WHERE version = ?`,
-		version,
-	).Scan(&total, &partialJSON)
-	if err != nil {
-		return fmt.Errorf("sqlite: revision %q lookup failed: %w", version, err)
-	}
-	var partials []string
-	if partialJSON != "" && partialJSON != "null" {
-		if err := json.Unmarshal([]byte(partialJSON), &partials); err != nil {
-			return err
-		}
-	}
-	partials = append(partials, stmtHash)
-	if applied >= total {
-		// A9: clear partial_hashes on completion (Atlas CE parity).
-		res, err := s.migConn.ExecContext(ctx, `
-			UPDATE atlas_schema_revisions
-			SET applied = ?, partial_hashes = NULL, execution_time = execution_time + ?, error = NULL, error_stmt = NULL
-			WHERE version = ?`, applied, elapsedNS, version)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n == 0 {
-			return fmt.Errorf("sqlite: RecordStepApplied updated 0 rows for version %q", version)
-		}
-		return nil
-	}
-	ph, err := json.Marshal(partials)
-	if err != nil {
-		return err
+	if s.activeTx {
+		return fmt.Errorf("sqlite: cannot call RecordStepApplied while a transaction is active on migration connection")
 	}
 	res, err := s.migConn.ExecContext(ctx, `
 		UPDATE atlas_schema_revisions
-		SET applied = ?, partial_hashes = ?, execution_time = execution_time + ?, error = 'stratum:in_progress', error_stmt = NULL
-		WHERE version = ?`, applied, string(ph), elapsedNS, version)
+		SET applied = ?,
+		    execution_time = execution_time + ?,
+		    partial_hashes = CASE
+		        WHEN ? >= total THEN NULL
+		        WHEN ? != '' THEN json_insert(CASE WHEN partial_hashes IS NOT NULL AND json_valid(partial_hashes) AND json_type(partial_hashes) = 'array' THEN partial_hashes ELSE '[]' END, '$[#]', ?)
+		        ELSE partial_hashes
+		    END,
+		    error = CASE WHEN ? >= total THEN NULL ELSE 'stratum:in_progress' END,
+		    error_stmt = NULL
+		WHERE version = ?`,
+		applied, elapsedNS, applied, stmtHash, stmtHash, applied, version,
+	)
 	if err != nil {
 		return err
 	}
@@ -2166,61 +2157,46 @@ func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle,
 	if tx == nil {
 		return fmt.Errorf("sqlite: RecordStepAppliedTx requires non-nil tx")
 	}
-	var existingTotal int
-	var partialJSON string
-	err := tx.QueryRow(ctx,
-		`SELECT total, COALESCE(partial_hashes, '[]') FROM atlas_schema_revisions WHERE version = ?`,
-		rev.Version,
-	).Scan(&existingTotal, &partialJSON)
-	if err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("sqlite: RecordStepAppliedTx lookup failed: %w", err)
-		}
-		var phVal any
-		var errVal any
-		if rev.Applied < rev.Total {
+	var phVal any
+	var errVal any
+	if rev.Applied < rev.Total {
+		if stmtHash != "" {
 			b, mErr := json.Marshal([]string{stmtHash})
 			if mErr != nil {
 				return mErr
 			}
 			phVal = string(b)
-			errVal = "stratum:in_progress"
 		}
-		return tx.Exec(ctx, `
-			INSERT INTO atlas_schema_revisions
-			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
-			rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
-			rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion)
-	}
-	var partials []string
-	if partialJSON != "" && partialJSON != "null" {
-		if err := json.Unmarshal([]byte(partialJSON), &partials); err != nil {
-			return err
-		}
-	}
-	partials = append(partials, stmtHash)
-	if rev.Applied >= rev.Total {
-		return tx.Exec(ctx, `
-			UPDATE atlas_schema_revisions
-			SET applied = ?, partial_hashes = NULL, execution_time = execution_time + ?, error = NULL, error_stmt = NULL
-			WHERE version = ?`, rev.Applied, rev.ExecutionTimeNS, rev.Version)
-	}
-	b, err := json.Marshal(partials)
-	if err != nil {
-		return err
+		errVal = "stratum:in_progress"
 	}
 	return tx.Exec(ctx, `
-		UPDATE atlas_schema_revisions
-		SET applied = ?, partial_hashes = ?, execution_time = execution_time + ?, error = 'stratum:in_progress', error_stmt = NULL
-		WHERE version = ?`, rev.Applied, string(b), rev.ExecutionTimeNS, rev.Version)
+		INSERT INTO atlas_schema_revisions
+		(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+		ON CONFLICT(version) DO UPDATE SET
+			applied = excluded.applied,
+			execution_time = atlas_schema_revisions.execution_time + excluded.execution_time,
+			partial_hashes = CASE
+				WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL
+				WHEN ? != '' THEN json_insert(CASE WHEN atlas_schema_revisions.partial_hashes IS NOT NULL AND json_valid(atlas_schema_revisions.partial_hashes) AND json_type(atlas_schema_revisions.partial_hashes) = 'array' THEN atlas_schema_revisions.partial_hashes ELSE '[]' END, '$[#]', ?)
+				ELSE atlas_schema_revisions.partial_hashes
+			END,
+			error = CASE WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL ELSE 'stratum:in_progress' END,
+			error_stmt = NULL`,
+		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
+		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion,
+		stmtHash, stmtHash,
+	)
 }
 
 func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.closed || s.migConn == nil {
 		return provider.ErrSessionClosed
+	}
+	if s.activeTx {
+		return fmt.Errorf("sqlite: cannot call RecordFailure while a transaction is active on migration connection")
 	}
 	res, err := s.migConn.ExecContext(ctx, `
 		UPDATE atlas_schema_revisions
@@ -2238,6 +2214,7 @@ func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) erro
 var sqliteTxNonce atomic.Uint64
 
 type immediateTxHandle struct {
+	mu          sync.Mutex
 	sess        *session
 	conn        *sql.Conn
 	stmtTimeout time.Duration
@@ -2249,6 +2226,8 @@ type immediateTxHandle struct {
 // opened by BeginAtomic by releasing and re-creating our unique internal savepoint (Parte A3).
 // If a statement ran COMMIT or ROLLBACK (even followed by a new BEGIN), the savepoint is gone.
 func (t *immediateTxHandle) VerifySameTx(ctx context.Context) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.done || t.spName == "" {
 		return fmt.Errorf("%w: sqlite transaction is already closed", provider.ErrAmbiguousStep)
 	}
@@ -2262,6 +2241,8 @@ func (t *immediateTxHandle) VerifySameTx(ctx context.Context) error {
 }
 
 func (t *immediateTxHandle) Exec(ctx context.Context, query string, args ...any) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.done {
 		return sql.ErrTxDone
 	}
@@ -2275,6 +2256,8 @@ func (t *immediateTxHandle) Exec(ctx context.Context, query string, args ...any)
 }
 
 func (t *immediateTxHandle) QueryRow(ctx context.Context, query string, args ...any) provider.RowScanner {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	return t.conn.QueryRowContext(ctx, query, args...)
 }
 
@@ -2320,12 +2303,17 @@ func (t *immediateTxHandle) forceRollbackAndVerify(ctx context.Context) error {
 }
 
 func (t *immediateTxHandle) Commit(ctx context.Context) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.done {
 		return sql.ErrTxDone
 	}
 	_, err := t.conn.ExecContext(ctx, "COMMIT")
 	if err == nil {
 		t.done = true
+		if t.sess != nil {
+			t.sess.clearActiveTx()
+		}
 		return nil
 	}
 	if isUnknownSQLiteCommitOutcome(err) {
@@ -2339,15 +2327,23 @@ func (t *immediateTxHandle) Commit(ctx context.Context) error {
 	// SQLite keeps the transaction open, so we MUST roll back and verify clean state (Parte A2).
 	_ = t.forceRollbackAndVerify(ctx)
 	t.done = true
+	if t.sess != nil {
+		t.sess.clearActiveTx()
+	}
 	return err
 }
 
 func (t *immediateTxHandle) Rollback(ctx context.Context) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.done {
 		return sql.ErrTxDone
 	}
 	err := t.forceRollbackAndVerify(ctx)
 	t.done = true
+	if t.sess != nil {
+		t.sess.clearActiveTx()
+	}
 	return err
 }
 

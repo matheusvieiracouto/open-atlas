@@ -1,7 +1,6 @@
 package diff
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
@@ -946,8 +945,6 @@ func isDestructivePGAdvanced(kind plan.ChangeKind) bool {
 		return false
 	}
 }
-
-var _ = fmt.Sprintf
 
 func findDefaultKeywordIdx(part string) int {
 	upper := strings.ToUpper(part)

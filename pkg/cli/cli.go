@@ -5,6 +5,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -667,4 +668,19 @@ func getBoolFlag(args []string, name string) bool {
 		}
 	}
 	return false
+}
+
+func rejectAtlasCloudURIs(uris ...string) error {
+	for _, u := range uris {
+		if strings.Contains(strings.ToLower(u), "atlas://") {
+			return fmt.Errorf("%w: atlas:// URL scheme is not supported in local-only Stratum", provider.ErrOutOfScopeCloud)
+		}
+	}
+	return nil
+}
+
+func writeJSONOutput(w io.Writer, v any) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }

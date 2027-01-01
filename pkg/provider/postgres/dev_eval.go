@@ -152,7 +152,12 @@ func EvalSQLStatementsDev(ctx context.Context, dsn string, stmts []LabeledStmt) 
 	if err := CheckSessionPinning(ctx, conn); err != nil {
 		return nil, err
 	}
+	return EvalSQLStatementsDevOnConn(ctx, conn, dsn, stmts, false)
+}
 
+// EvalSQLStatementsDevOnConn evaluates SQL statements on an already-connected, session-pinned
+// *pgx.Conn, avoiding extra TCP handshakes and duplicate pinning/emptiness checks (PQ-PROV-06).
+func EvalSQLStatementsDevOnConn(ctx context.Context, conn *pgx.Conn, dsn string, stmts []LabeledStmt, alreadyCheckedEmpty bool) (*schema.Realm, error) {
 	// Acquire session advisory lock on dev DB to serialize concurrent dev evaluations
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("stratum:pg-dev-eval"))
@@ -171,20 +176,21 @@ func EvalSQLStatementsDev(ctx context.Context, dsn string, stmts []LabeledStmt) 
 	}()
 
 	// Verify dev DB is empty BEFORE starting evaluation
-	var devVerStr string
-	_ = conn.QueryRow(ctx, "SHOW server_version").Scan(&devVerStr)
+	devVerStr, _ := pgServerVersionFromConn(ctx, conn)
 	tempSess := &session{
 		revSchema:   resolvePGRevisionsSchema(dsn, ""),
 		serverMajor: parsePGMajorVersion(devVerStr),
 		migConn:     conn,
 		auxConn:     conn,
 	}
-	empty, err := tempSess.IsEmptyForDev(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("postgres dev: inspect emptiness: %w", err)
-	}
-	if !empty {
-		return nil, fmt.Errorf("postgres dev: banco --dev-url não está vazio; Stratum recusa executar DDL em banco com objetos existentes")
+	if !alreadyCheckedEmpty {
+		empty, err := tempSess.IsEmptyForDev(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("postgres dev: inspect emptiness: %w", err)
+		}
+		if !empty {
+			return nil, fmt.Errorf("postgres dev: banco --dev-url não está vazio; Stratum recusa executar DDL em banco com objetos existentes")
+		}
 	}
 
 	tx, err := conn.Begin(ctx)

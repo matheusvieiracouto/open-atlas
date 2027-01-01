@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -370,12 +369,7 @@ func runMigrateStatus(ctx context.Context, args []string, stdout, stderr io.Writ
 	}
 
 	if strings.EqualFold(strings.TrimSpace(format), "json") {
-		b, err := json.MarshalIndent(rep, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(b))
-		return err
+		return writeJSONOutput(stdout, rep)
 	}
 	if format != "" && !strings.EqualFold(strings.TrimSpace(format), "text") {
 		return fmt.Errorf("formato não suportado em migrate status: %q (use text ou json)", format)
@@ -573,19 +567,14 @@ func runMigrateApply(ctx context.Context, args []string, rawCount string, stdout
 			planned = append(planned, f.Version)
 		}
 		if strings.EqualFold(strings.TrimSpace(format), "json") {
-			b, err := json.MarshalIndent(migrateApplyReport{
+			return writeJSONOutput(stdout, migrateApplyReport{
 				DryRun:   true,
 				Baseline: baseline,
 				PlanHash: planHash,
 				Applied:  planned,
 				Skipped:  st.skipped,
 				Current:  st.maxApplied,
-			}, "", "  ")
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(stdout, string(b))
-			return err
+			})
 		}
 		if planHash != "" {
 			fmt.Fprintf(stdout, "-- PlanHash: %s\n", planHash)
@@ -611,18 +600,13 @@ func runMigrateApply(ctx context.Context, args []string, rawCount string, stdout
 
 	if len(toApply) == 0 {
 		if strings.EqualFold(strings.TrimSpace(format), "json") {
-			b, err := json.MarshalIndent(migrateApplyReport{
+			return writeJSONOutput(stdout, migrateApplyReport{
 				Baseline: baseline,
 				PlanHash: planHash,
 				Applied:  []string{},
 				Skipped:  st.skipped,
 				Current:  st.maxApplied,
-			}, "", "  ")
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(stdout, string(b))
-			return err
+			})
 		}
 		if baseline != "" {
 			fmt.Fprintf(stdout, "Baseline set to version %s. No migration files to execute\n", baseline)
@@ -678,19 +662,14 @@ func runMigrateApply(ctx context.Context, args []string, rawCount string, stdout
 		}
 	}
 	if strings.EqualFold(strings.TrimSpace(format), "json") {
-		b, err := json.MarshalIndent(migrateApplyReport{
+		return writeJSONOutput(stdout, migrateApplyReport{
 			Baseline:   baseline,
 			PlanHash:   planHash,
 			BackupPath: backupPath,
 			Applied:    appliedVers,
 			Skipped:    st.skipped,
 			Current:    lastApplied,
-		}, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(b))
-		return err
+		})
 	}
 	for _, f := range toApply {
 		fmt.Fprintf(stdout, "Migrating to version %s (%s)\n", f.Version, f.Name)
@@ -880,10 +859,19 @@ func buildCatalogProver(dialect string, sess provider.Session) executor.ProveApp
 		}
 		unquote := func(it tokItem) string {
 			v := it.val
-			if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '`' && v[len(v)-1] == '`') || (v[0] == '[' && v[len(v)-1] == ']')) {
-				return strings.ReplaceAll(v[1:len(v)-1], `""`, `"`)
+			if len(v) < 2 {
+				return v
 			}
-			return v
+			switch {
+			case v[0] == '"' && v[len(v)-1] == '"':
+				return strings.ReplaceAll(v[1:len(v)-1], `""`, `"`)
+			case v[0] == '`' && v[len(v)-1] == '`':
+				return strings.ReplaceAll(v[1:len(v)-1], "``", "`")
+			case v[0] == '[' && v[len(v)-1] == ']':
+				return v[1 : len(v)-1]
+			default:
+				return v
+			}
 		}
 		targetSchema := ""
 		schemaQuoted := false

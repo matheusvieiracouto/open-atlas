@@ -120,6 +120,7 @@ type session struct {
 	ownerID        string
 	leaseTTL       time.Duration
 	redactor       *secret.Redactor
+	cachedIdentity *provider.TargetIdentity
 	readOnly       bool
 	closed         bool
 	foreignKeysOff bool
@@ -177,15 +178,24 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 		return provider.TargetIdentity{}, err
 	}
 	defer s.endOp()
+	s.mu.RLock()
+	if s.cachedIdentity != nil {
+		cp := *s.cachedIdentity
+		s.mu.RUnlock()
+		return cp, nil
+	}
+	s.mu.RUnlock()
 	version := "libsql-hrana-v2"
+	probed := false
 	if res, err := s.transport.Execute(ctx, "SELECT sqlite_version()"); err == nil && res != nil && len(res.Rows) > 0 && len(res.Rows[0]) > 0 {
 		if v, gErr := res.Rows[0][0].GoValue(); gErr == nil {
 			if vs, ok := v.(string); ok && vs != "" {
 				version = "libsql (sqlite " + vs + ")"
+				probed = true
 			}
 		}
 	}
-	return provider.TargetIdentity{
+	id := provider.TargetIdentity{
 		Dialect:       "sqlite",
 		Engine:        "libsql",
 		EngineVersion: version,
@@ -214,7 +224,14 @@ func (s *session) Identity(ctx context.Context) (provider.TargetIdentity, error)
 			Rebuild:  "12-step",
 			Recovery: "pitr-manual",
 		},
-	}, nil
+	}
+	if probed {
+		s.mu.Lock()
+		cp := id
+		s.cachedIdentity = &cp
+		s.mu.Unlock()
+	}
+	return id, nil
 }
 
 func (s *session) Inspector() provider.Inspector           { return s }
@@ -386,20 +403,23 @@ func (s *session) BeginAtomic(ctx context.Context) (provider.TxHandle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("libsql: open tx stream: %w", err)
 	}
+	spName := fmt.Sprintf("__stratum_tx_%d", time.Now().UnixNano())
+	initStmts := make([]Stmt, 0, 3)
 	if fkOff {
 		// Apply PRAGMA foreign_keys = OFF on the same Hrana stream before BEGIN IMMEDIATE
 		// because HTTP Hrana v2 ExecNonTx runs on a separate ephemeral stream and SQLite
 		// ignores PRAGMA foreign_keys changes inside an active transaction.
-		if _, err := st.Execute(ctx, "PRAGMA foreign_keys = OFF"); err != nil {
-			_ = st.Close(ctx)
-			return nil, fmt.Errorf("libsql: disable foreign_keys on tx stream: %w", err)
-		}
+		initStmts = append(initStmts, Stmt{SQL: "PRAGMA foreign_keys = OFF"})
 	}
-	if _, err := st.Execute(ctx, "BEGIN IMMEDIATE"); err != nil {
+	initStmts = append(initStmts,
+		Stmt{SQL: "BEGIN IMMEDIATE"},
+		Stmt{SQL: "SAVEPOINT " + spName},
+	)
+	if _, err := st.ExecuteBatch(ctx, initStmts); err != nil {
 		_ = st.Close(ctx)
 		return nil, fmt.Errorf("libsql: begin tx: %w", err)
 	}
-	return &libsqlTxHandle{sess: s, stream: st}, nil
+	return &libsqlTxHandle{sess: s, stream: st, spName: spName}, nil
 }
 
 func (s *session) ExecNonTx(ctx context.Context, sqlStmt string, args ...any) error {
@@ -579,18 +599,9 @@ func (s *session) ExecuteTypedOp(ctx context.Context, tx provider.TxHandle, op p
 				stmt = "PRAGMA foreign_keys = ON"
 				off = false
 			}
+			_ = off
 			if tx != nil {
-				if err := s.beginWriteOp(); err != nil {
-					return err
-				}
-				defer s.endOp()
-				if _, err := s.execTypedQuery(ctx, tx, stmt); err != nil {
-					return err
-				}
-				s.mu.Lock()
-				s.foreignKeysOff = off
-				s.mu.Unlock()
-				return nil
+				return fmt.Errorf("%w: PRAGMA foreign_keys cannot be toggled inside an active SQLite/libSQL transaction", provider.ErrDefiniteDBReject)
 			}
 			return s.ExecNonTx(ctx, stmt)
 		}
@@ -620,6 +631,7 @@ type libsqlTxHandle struct {
 	mu     sync.Mutex
 	sess   *session
 	stream hranaStream
+	spName string
 	done   bool
 }
 
@@ -731,15 +743,20 @@ func (t *libsqlTxHandle) Rollback(ctx context.Context) error {
 func (t *libsqlTxHandle) VerifySameTx(ctx context.Context) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if t.done || t.stream == nil {
-		return provider.ErrSessionClosed
+	if t.done || t.stream == nil || t.spName == "" {
+		return fmt.Errorf("%w: libsql transaction is already closed", provider.ErrAmbiguousStep)
 	}
 	if err := t.beginSessOp(); err != nil {
 		return err
 	}
 	defer t.endSessOp()
-	_, err := t.stream.Execute(ctx, "SELECT 1")
-	return err
+	if _, err := t.stream.ExecuteBatch(ctx, []Stmt{
+		{SQL: "RELEASE SAVEPOINT " + t.spName},
+		{SQL: "SAVEPOINT " + t.spName},
+	}); err != nil {
+		return fmt.Errorf("%w: libsql transaction identity lost: %v", provider.ErrAmbiguousStep, err)
+	}
+	return nil
 }
 
 type hranaRowScanner struct {

@@ -533,8 +533,14 @@ func buildAlterColumnSQL(sc, tblName string, from, to *schema.Column) ([]string,
 	}
 	var actions []string
 	var h hooks
-	fromType, _ := h.NormalizeType(from.Type)
-	toType, _ := h.NormalizeType(to.Type)
+	fromType, err := h.NormalizeType(from.Type)
+	if err != nil {
+		return nil, fmt.Errorf("column %q source type: %w", from.Name, err)
+	}
+	toType, err := h.NormalizeType(to.Type)
+	if err != nil {
+		return nil, fmt.Errorf("column %q target type: %w", to.Name, err)
+	}
 	droppedDefaultBeforeType := false
 	if fromType != toType {
 		if err := sqlcheck.ValidateTypeForDialect("postgres", to.Type); err != nil {

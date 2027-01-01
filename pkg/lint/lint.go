@@ -124,7 +124,8 @@ func AnalyzeFiles(files []*migdir.File, opts Options) (*Report, error) {
 
 		// Track tables created in this same migration file (new empty tables don't trigger DD102).
 		createdInFile := make(map[string]bool)
-		isPostgres := strings.EqualFold(strings.TrimSpace(opts.Dialect), "postgres") || strings.EqualFold(strings.TrimSpace(opts.Dialect), "postgresql")
+		dLow := strings.ToLower(strings.TrimSpace(opts.Dialect))
+		isPostgres := dLow == "postgres" || dLow == "postgresql" || dLow == "pg"
 
 		// Tokenize each statement once so SQLite rebuild detection and statement linting share tokens.
 		stmtTokens := make([][]sqlToken, len(stmts))
@@ -134,9 +135,9 @@ func AnalyzeFiles(files []*migdir.File, opts Options) (*Report, error) {
 
 		// Pre-scan for SQLite 12-step table rebuilds in this file (SQLite-family only):
 		// CREATE TABLE __new_<tbl> ...; INSERT INTO __new_<tbl> ... SELECT ... FROM <tbl>; DROP TABLE <tbl>; ALTER TABLE __new_<tbl> RENAME TO <tbl>;
-		var rebuiltTables map[string]bool
+		var rebuiltDropIdx map[int]map[string]bool
 		if !isPostgres {
-			rebuiltTables = detectSQLiteRebuiltTablesTokens(stmtTokens)
+			rebuiltDropIdx = detectSQLiteRebuiltTablesTokens(stmtTokens)
 		}
 		pgState := &pgFileState{txModeNone: f.TxMode() == "none"}
 
@@ -152,7 +153,7 @@ func AnalyzeFiles(files []*migdir.File, opts Options) (*Report, error) {
 				createdInFile[normTableName(tbl)] = true
 			}
 
-			findings := analyzeStatement(tokens, createdInFile, rebuiltTables, opts)
+			findings := analyzeStatement(tokens, createdInFile, rebuiltDropIdx[idx], opts)
 			if isPostgres {
 				findings = append(findings, analyzePostgresStatement(tokens, createdInFile, pgState, opts)...)
 			}
@@ -713,11 +714,7 @@ func analyzeStatement(tokens []sqlToken, createdInFile, rebuiltTables map[string
 		if len(tokens) < 4 || tokens[1].upper != "TABLE" {
 			return nil
 		}
-		idx := 2
-		if tokens[idx].upper == "ONLY" {
-			idx++
-		}
-		tbl, nextIdx := readQualifiedName(tokens, idx)
+		tbl, nextIdx := readAlterTableTarget(tokens, 2)
 		if tbl == "" || nextIdx >= len(tokens) {
 			return nil
 		}
@@ -1016,18 +1013,27 @@ func detectSQLiteRebuiltTables(stmts []migdir.Stmt) map[string]bool {
 	for i, st := range stmts {
 		stmtTokens[i] = tokenizeSQL(st.Text)
 	}
-	return detectSQLiteRebuiltTablesTokens(stmtTokens)
+	byIdx := detectSQLiteRebuiltTablesTokens(stmtTokens)
+	out := make(map[string]bool, len(byIdx))
+	for _, tbls := range byIdx {
+		for tbl := range tbls {
+			out[tbl] = true
+		}
+	}
+	return out
 }
 
-func detectSQLiteRebuiltTablesTokens(stmtTokens [][]sqlToken) map[string]bool {
+func detectSQLiteRebuiltTablesTokens(stmtTokens [][]sqlToken) map[int]map[string]bool {
 	// Strict 4-stage state machine per table:
 	// 1: CREATE TABLE __new_<tbl>
 	// 2: INSERT INTO __new_<tbl> ... SELECT ... FROM <tbl>
 	// 3: DROP TABLE <tbl>
 	// 4: ALTER TABLE __new_<tbl> RENAME TO <tbl>
+	// Returns map[dropStmtIndex]map[normTableName]true so only the exact rebuild DROP is suppressed.
 	stage := make(map[string]int)
-	rebuilt := make(map[string]bool)
-	for _, tokens := range stmtTokens {
+	pendingDropIdx := make(map[string]int)
+	rebuiltByIdx := make(map[int]map[string]bool)
+	for stmtIdx, tokens := range stmtTokens {
 		if len(tokens) == 0 {
 			continue
 		}
@@ -1070,6 +1076,7 @@ func detectSQLiteRebuiltTablesTokens(stmtTokens [][]sqlToken) map[string]bool {
 				orig := normTableName(target)
 				if stage[orig] == 2 {
 					stage[orig] = 3
+					pendingDropIdx[orig] = stmtIdx
 				}
 			}
 			continue
@@ -1082,11 +1089,16 @@ func detectSQLiteRebuiltTablesTokens(stmtTokens [][]sqlToken) map[string]bool {
 				bareSrc := normTableName(srcTbl)
 				bareDst := normTableName(dstTbl)
 				if bareSrc == "__new_"+bareDst && stage[bareDst] == 3 {
-					stage[bareDst] = 4
-					rebuilt[bareDst] = true
+					dIdx := pendingDropIdx[bareDst]
+					if rebuiltByIdx[dIdx] == nil {
+						rebuiltByIdx[dIdx] = make(map[string]bool)
+					}
+					rebuiltByIdx[dIdx][bareDst] = true
+					// Reset stage so a second rebuild in the same file can also be tracked cleanly.
+					stage[bareDst] = 0
 				}
 			}
 		}
 	}
-	return rebuilt
+	return rebuiltByIdx
 }

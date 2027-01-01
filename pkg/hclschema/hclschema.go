@@ -49,13 +49,26 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 	if len(schemas) == 0 {
 		schemas = []*schema.Schema{{Name: defaultSchema}}
 	} else {
-		sort.Slice(schemas, func(i, j int) bool {
-			li, lj := strings.ToLower(schemas[i].Name), strings.ToLower(schemas[j].Name)
-			if li != lj {
-				return li < lj
+		sKeys := make([]string, len(schemas))
+		for i, sc := range schemas {
+			sKeys[i] = strings.ToLower(sc.Name)
+		}
+		sIdx := make([]int, len(schemas))
+		for i := range sIdx {
+			sIdx[i] = i
+		}
+		sort.Slice(sIdx, func(i, j int) bool {
+			ai, aj := sIdx[i], sIdx[j]
+			if sKeys[ai] != sKeys[aj] {
+				return sKeys[ai] < sKeys[aj]
 			}
-			return schemas[i].Name < schemas[j].Name
+			return schemas[ai].Name < schemas[aj].Name
 		})
+		sortedSchemas := make([]*schema.Schema, len(schemas))
+		for i, idx := range sIdx {
+			sortedSchemas[i] = schemas[idx]
+		}
+		schemas = sortedSchemas
 	}
 
 	for si, sc := range schemas {
@@ -71,13 +84,26 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 
 		tables := make([]*schema.Table, len(sc.Tables))
 		copy(tables, sc.Tables)
-		sort.Slice(tables, func(i, j int) bool {
-			li, lj := strings.ToLower(tables[i].Name), strings.ToLower(tables[j].Name)
-			if li != lj {
-				return li < lj
+		if len(tables) > 1 {
+			tKeys := make([]string, len(tables))
+			tIdx := make([]int, len(tables))
+			for i, tbl := range tables {
+				tKeys[i] = strings.ToLower(tbl.Name)
+				tIdx[i] = i
 			}
-			return tables[i].Name < tables[j].Name
-		})
+			sort.Slice(tIdx, func(i, j int) bool {
+				ai, aj := tIdx[i], tIdx[j]
+				if tKeys[ai] != tKeys[aj] {
+					return tKeys[ai] < tKeys[aj]
+				}
+				return tables[ai].Name < tables[aj].Name
+			})
+			sortedTables := make([]*schema.Table, len(tables))
+			for i, idx := range tIdx {
+				sortedTables[i] = tables[idx]
+			}
+			tables = sortedTables
+		}
 		for _, tbl := range tables {
 			root.AppendNewline()
 			tBlock := root.AppendNewBlock("table", []string{tbl.Name})
@@ -386,6 +412,16 @@ func actionTokens(act string) hclwrite.Tokens {
 	return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(ident)}}
 }
 
+var (
+	tokBytesSQL             = []byte("sql")
+	tokBytesOParen          = []byte("(")
+	tokBytesCParen          = []byte(")")
+	tokBytesDoublePrecision = []byte("double_precision")
+	tokBytesUnsignedBigInt  = []byte("unsigned_big_int")
+	tokBytesVaryingChar     = []byte("varying_character")
+	tokBytesNativeChar      = []byte("native_character")
+)
+
 func formatHCLTypeTokens(t string, isPG bool) hclwrite.Tokens {
 	// Always use sql("...") when type has spaces or parentheses, or clean lowercase ident for standard dialect types.
 	lt := strings.ToLower(strings.TrimSpace(t))
@@ -399,20 +435,22 @@ func formatHCLTypeTokens(t string, isPG bool) hclwrite.Tokens {
 	case "integer", "int", "text", "real", "blob", "numeric", "boolean", "bool", "datetime", "date", "json", "jsonb", "uuid", "varchar", "bigint", "smallint", "tinyint", "mediumint", "int2", "int8", "uint64", "float", "double", "decimal", "character", "nchar", "nvarchar", "clob":
 		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(lt)}}
 	case "double precision":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte("double_precision")}}
+		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesDoublePrecision}}
 	case "unsigned big int":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte("unsigned_big_int")}}
+		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesUnsignedBigInt}}
 	case "varying character":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte("varying_character")}}
+		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesVaryingChar}}
 	case "native character":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte("native_character")}}
+		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesNativeChar}}
 	default:
-		toks := hclwrite.Tokens{
-			{Type: hclsyntax.TokenIdent, Bytes: []byte("sql")},
-			{Type: hclsyntax.TokenOParen, Bytes: []byte("(")},
-		}
-		toks = append(toks, hclwrite.TokensForValue(cty.StringVal(t))...)
-		toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: []byte(")")})
+		valToks := hclwrite.TokensForValue(cty.StringVal(t))
+		toks := make(hclwrite.Tokens, 0, len(valToks)+3)
+		toks = append(toks,
+			&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesSQL},
+			&hclwrite.Token{Type: hclsyntax.TokenOParen, Bytes: tokBytesOParen},
+		)
+		toks = append(toks, valToks...)
+		toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: tokBytesCParen})
 		return toks
 	}
 }
@@ -420,12 +458,14 @@ func formatHCLTypeTokens(t string, isPG bool) hclwrite.Tokens {
 func formatHCLDefaultTokens(def string) hclwrite.Tokens {
 	// Always wrap SQLite defaults in sql("...") for 100% lossless round-trip
 	// (preserves '(1)' vs '1', 'CURRENT_TIMESTAMP', X'...', single-quoted strings, etc.).
-	toks := hclwrite.Tokens{
-		{Type: hclsyntax.TokenIdent, Bytes: []byte("sql")},
-		{Type: hclsyntax.TokenOParen, Bytes: []byte("(")},
-	}
-	toks = append(toks, hclwrite.TokensForValue(cty.StringVal(def))...)
-	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: []byte(")")})
+	valToks := hclwrite.TokensForValue(cty.StringVal(def))
+	toks := make(hclwrite.Tokens, 0, len(valToks)+3)
+	toks = append(toks,
+		&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesSQL},
+		&hclwrite.Token{Type: hclsyntax.TokenOParen, Bytes: tokBytesOParen},
+	)
+	toks = append(toks, valToks...)
+	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: tokBytesCParen})
 	return toks
 }
 
@@ -606,13 +646,16 @@ func unmarshalDialect(dialect string, src []byte, filename string) (*schema.Real
 				return nil, fmt.Errorf("hclschema: table block requires 1 label in %s", filename)
 			}
 			tname := blk.Labels[0]
-			cols := make(map[string]cty.Value)
+			cols := tableCols[tname]
+			if cols == nil {
+				cols = make(map[string]cty.Value)
+				tableCols[tname] = cols
+			}
 			for _, sub := range blk.Body.Blocks {
 				if sub.Type == "column" && len(sub.Labels) == 1 {
 					cols[sub.Labels[0]] = cty.StringVal(tname + "." + sub.Labels[0])
 				}
 			}
-			tableCols[tname] = cols
 		case "view", "trigger":
 			if len(blk.Labels) != 1 {
 				return nil, fmt.Errorf("hclschema: %s block requires 1 label in %s", blk.Type, filename)

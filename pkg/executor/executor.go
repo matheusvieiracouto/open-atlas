@@ -226,43 +226,10 @@ func ApplyAtomicWithCheckpoint(
 	if err != nil {
 		return err
 	}
-	// Parte A5: Atlas CE Pending semantics — a baseline revision covers all versions <= baseline.
-	for _, r := range revs {
-		if r.Type == provider.RevisionTypeBaseline && r.Version >= version {
-			if r.Error != "" {
-				return fmt.Errorf("%w: baseline version %s has unresolved error %q; verify manually before continuing",
-					provider.ErrAmbiguousStep, r.Version, r.Error)
-			}
-			return nil
-		}
-	}
-	for _, r := range revs {
-		if r.Version != version {
-			continue
-		}
-		// Types 4 (Resolved) and 6 (Execute|Resolved) via `atlas migrate set` are complete.
-		if (r.Type & provider.RevisionTypeResolved) != 0 {
-			return nil
-		}
-		// NEVER ignore stratum:in_progress even if the migration file was shortened.
-		if r.Error == StateInProgress {
-			return fmt.Errorf("%w: version %s is stuck in %s (applied=%d); verify manually before continuing",
-				provider.ErrAmbiguousStep, version, StateInProgress, r.Applied)
-		}
-		if r.Applied == len(stmts) && r.Error == "" {
-			if r.Total != len(stmts) {
-				return fmt.Errorf("%w: version %s completed with total=%d, want %d",
-					provider.ErrAmbiguousStep, version, r.Total, len(stmts))
-			}
-			normFileHash := strings.TrimPrefix(fileHash, "h1:")
-			if normFileHash != "" && r.Hash != "" && strings.TrimPrefix(r.Hash, "h1:") != normFileHash {
-				return fmt.Errorf("%w: version %s hash mismatch (got %s, want %s)",
-					provider.ErrAmbiguousStep, version, r.Hash, fileHash)
-			}
-			return nil
-		}
-		return fmt.Errorf("%w: version %s has non-clean state (type=%d, applied=%d, error=%q); cannot apply atomically",
-			provider.ErrAmbiguousStep, version, r.Type, r.Applied, r.Error)
+	if done, err := checkAtomicRevisionState(revs, version, len(stmts), fileHash); err != nil {
+		return err
+	} else if done {
+		return nil
 	}
 
 	tx, err := sess.Executor().BeginAtomic(ctx)
@@ -283,40 +250,10 @@ func ApplyAtomicWithCheckpoint(
 	if err != nil {
 		return err
 	}
-	for _, r := range txRevs {
-		if r.Type == provider.RevisionTypeBaseline && r.Version >= version {
-			if r.Error != "" {
-				return fmt.Errorf("%w: baseline version %s has unresolved error %q; verify manually before continuing",
-					provider.ErrAmbiguousStep, r.Version, r.Error)
-			}
-			return nil
-		}
-	}
-	for _, r := range txRevs {
-		if r.Version != version {
-			continue
-		}
-		if (r.Type & provider.RevisionTypeResolved) != 0 {
-			return nil
-		}
-		if r.Error == StateInProgress {
-			return fmt.Errorf("%w: version %s is stuck in %s (applied=%d); verify manually before continuing",
-				provider.ErrAmbiguousStep, version, StateInProgress, r.Applied)
-		}
-		if r.Applied == len(stmts) && r.Error == "" {
-			if r.Total != len(stmts) {
-				return fmt.Errorf("%w: version %s completed with total=%d, want %d",
-					provider.ErrAmbiguousStep, version, r.Total, len(stmts))
-			}
-			normFileHash := strings.TrimPrefix(fileHash, "h1:")
-			if normFileHash != "" && r.Hash != "" && strings.TrimPrefix(r.Hash, "h1:") != normFileHash {
-				return fmt.Errorf("%w: version %s hash mismatch (got %s, want %s)",
-					provider.ErrAmbiguousStep, version, r.Hash, fileHash)
-			}
-			return nil
-		}
-		return fmt.Errorf("%w: version %s has non-clean state (type=%d, applied=%d, error=%q); cannot apply atomically",
-			provider.ErrAmbiguousStep, version, r.Type, r.Applied, r.Error)
+	if done, err := checkAtomicRevisionState(txRevs, version, len(stmts), fileHash); err != nil {
+		return err
+	} else if done {
+		return nil
 	}
 	t0 := time.Now()
 	for _, stmt := range stmts {
@@ -376,13 +313,31 @@ func ApplyNonTxWithResume(
 	return ApplyNonTxWithResumeHash(ctx, sess, version, desc, "", stmts, prove)
 }
 
-// verifyPGConcurrentIndex checks pg_index.indisvalid after CREATE [UNIQUE] INDEX CONCURRENTLY (Parte A4).
-func verifyPGConcurrentIndex(ctx context.Context, sess provider.Session, idxSchema, idxName string) (exists bool, valid bool, def string, err error) {
+// NonTxQueryRower is an optional capability on provider.Executor for read-only
+// non-transactional queries (avoids BeginAtomic + QueryRow + Rollback = 3 RTTs).
+type NonTxQueryRower interface {
+	QueryRowNonTx(ctx context.Context, query string, args ...any) provider.RowScanner
+}
+
+// RevisionGetterTx is an optional capability on provider.RevisionStore for single-version
+// transactional lookups instead of scanning all revisions on every step.
+type RevisionGetterTx interface {
+	GetRevisionTx(ctx context.Context, tx provider.TxHandle, version string) (*provider.Revision, error)
+}
+
+func queryRowReadOnly(ctx context.Context, sess provider.Session, q string, args ...any) (provider.RowScanner, func(), error) {
+	if qr, ok := sess.Executor().(NonTxQueryRower); ok {
+		return qr.QueryRowNonTx(ctx, q, args...), func() {}, nil
+	}
 	tx, err := sess.Executor().BeginAtomic(ctx)
 	if err != nil {
-		return false, false, "", err
+		return nil, nil, err
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
+	return tx.QueryRow(ctx, q, args...), func() { _ = tx.Rollback(ctx) }, nil
+}
+
+// verifyPGConcurrentIndex checks pg_index.indisvalid after CREATE [UNIQUE] INDEX CONCURRENTLY (Parte A4).
+func verifyPGConcurrentIndex(ctx context.Context, sess provider.Session, idxSchema, idxName string) (exists bool, valid bool, def string, err error) {
 	q := `
 		SELECT i.indisvalid, pg_get_indexdef(i.indexrelid)
 		FROM pg_index i
@@ -391,7 +346,12 @@ func verifyPGConcurrentIndex(ctx context.Context, sess provider.Session, idxSche
 		WHERE c.relname = $1 AND ($2 = '' OR n.nspname = $2)
 		ORDER BY (n.nspname = current_schema()) DESC
 		LIMIT 1`
-	scanErr := tx.QueryRow(ctx, q, idxName, idxSchema).Scan(&valid, &def)
+	row, done, err := queryRowReadOnly(ctx, sess, q, idxName, idxSchema)
+	if err != nil {
+		return false, false, "", err
+	}
+	defer done()
+	scanErr := row.Scan(&valid, &def)
 	if scanErr != nil {
 		if strings.Contains(strings.ToLower(scanErr.Error()), "no rows") {
 			return false, false, "", nil
@@ -403,11 +363,6 @@ func verifyPGConcurrentIndex(ctx context.Context, sess provider.Session, idxSche
 
 // verifyPGInvalidIndexOnTable finds any INVALID index on a table when CREATE INDEX CONCURRENTLY omitted an index name.
 func verifyPGInvalidIndexOnTable(ctx context.Context, sess provider.Session, tblSchema, tblName string) (found bool, idxName string, def string, err error) {
-	tx, err := sess.Executor().BeginAtomic(ctx)
-	if err != nil {
-		return false, "", "", err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
 	q := `
 		SELECT c.relname, pg_get_indexdef(i.indexrelid)
 		FROM pg_index i
@@ -419,7 +374,12 @@ func verifyPGInvalidIndexOnTable(ctx context.Context, sess provider.Session, tbl
 		  AND ($2 = '' OR n.nspname = $2)
 		ORDER BY (n.nspname = current_schema()) DESC, c.oid DESC
 		LIMIT 1`
-	scanErr := tx.QueryRow(ctx, q, tblName, tblSchema).Scan(&idxName, &def)
+	row, done, err := queryRowReadOnly(ctx, sess, q, tblName, tblSchema)
+	if err != nil {
+		return false, "", "", err
+	}
+	defer done()
+	scanErr := row.Scan(&idxName, &def)
 	if scanErr != nil {
 		if strings.Contains(strings.ToLower(scanErr.Error()), "no rows") {
 			return false, "", "", nil
@@ -558,23 +518,38 @@ func ApplyNonTxWithResumeHash(
 				return err
 			}
 			// Re-verify revision state inside the atomic transaction to prevent TOCTOU double-apply.
-			txRevs, listErr := rs.ListRevisionsTx(ctx, tx)
-			if listErr != nil {
-				_ = tx.Rollback(ctx)
-				return fmt.Errorf("executor: verify revisions in tx before step %d: %w", i+1, listErr)
-			}
 			alreadyApplied := false
 			alreadyComplete := false
-			for _, r := range txRevs {
-				if r.Version != version {
-					continue
+			if getter, ok := rs.(RevisionGetterTx); ok {
+				r, getErr := getter.GetRevisionTx(ctx, tx, version)
+				if getErr != nil {
+					_ = tx.Rollback(ctx)
+					return fmt.Errorf("executor: verify revision in tx before step %d: %w", i+1, getErr)
 				}
-				if r.Applied >= len(stmts) && r.Error == "" {
-					alreadyComplete = true
-				} else if r.Applied > i {
-					alreadyApplied = true
+				if r != nil {
+					if r.Applied >= len(stmts) && r.Error == "" {
+						alreadyComplete = true
+					} else if r.Applied > i {
+						alreadyApplied = true
+					}
 				}
-				break
+			} else {
+				txRevs, listErr := rs.ListRevisionsTx(ctx, tx)
+				if listErr != nil {
+					_ = tx.Rollback(ctx)
+					return fmt.Errorf("executor: verify revisions in tx before step %d: %w", i+1, listErr)
+				}
+				for _, r := range txRevs {
+					if r.Version != version {
+						continue
+					}
+					if r.Applied >= len(stmts) && r.Error == "" {
+						alreadyComplete = true
+					} else if r.Applied > i {
+						alreadyApplied = true
+					}
+					break
+				}
 			}
 			if alreadyComplete {
 				_ = tx.Rollback(ctx)
@@ -713,4 +688,46 @@ func ApplyNonTxWithResumeHash(
 		}
 	}
 	return nil
+}
+
+// checkAtomicRevisionState checks whether version is already cleanly applied/baselined/resolved,
+// or fails closed on stuck/partial/mismatched state.
+func checkAtomicRevisionState(revs []provider.Revision, version string, stmtCount int, fileHash string) (bool, error) {
+	// Parte A5: Atlas CE Pending semantics — a baseline revision covers all versions <= baseline.
+	for _, r := range revs {
+		if r.Type == provider.RevisionTypeBaseline && r.Version >= version {
+			if r.Error != "" {
+				return false, fmt.Errorf("%w: baseline version %s has unresolved error %q; verify manually before continuing",
+					provider.ErrAmbiguousStep, r.Version, r.Error)
+			}
+			return true, nil
+		}
+	}
+	for _, r := range revs {
+		if r.Version != version {
+			continue
+		}
+		if (r.Type & provider.RevisionTypeResolved) != 0 {
+			return true, nil
+		}
+		if r.Error == StateInProgress {
+			return false, fmt.Errorf("%w: version %s is stuck in %s (applied=%d); verify manually before continuing",
+				provider.ErrAmbiguousStep, version, StateInProgress, r.Applied)
+		}
+		if r.Applied == stmtCount && r.Error == "" {
+			if r.Total != stmtCount {
+				return false, fmt.Errorf("%w: version %s completed with total=%d, want %d",
+					provider.ErrAmbiguousStep, version, r.Total, stmtCount)
+			}
+			normFileHash := strings.TrimPrefix(fileHash, "h1:")
+			if normFileHash != "" && r.Hash != "" && strings.TrimPrefix(r.Hash, "h1:") != normFileHash {
+				return false, fmt.Errorf("%w: version %s hash mismatch (got %s, want %s)",
+					provider.ErrAmbiguousStep, version, r.Hash, fileHash)
+			}
+			return true, nil
+		}
+		return false, fmt.Errorf("%w: version %s has non-clean state (type=%d, applied=%d, error=%q); cannot apply atomically",
+			provider.ErrAmbiguousStep, version, r.Type, r.Applied, r.Error)
+	}
+	return false, nil
 }

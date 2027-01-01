@@ -3,7 +3,6 @@ package cli
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -155,7 +154,7 @@ func runSchemaApply(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return fmt.Errorf("schema apply: inspecionar destino: %w", err)
 	}
-	fromRealm, err = filterRealmStrict(fromRealm, schemas, excludes, includes)
+	fromRealm, err = filterRealmStrictForDialect(fromRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -177,7 +176,7 @@ func runSchemaApply(ctx context.Context, args []string, stdout, stderr io.Writer
 	if err != nil {
 		return err
 	}
-	toRealm, err = filterRealmStrict(toRealm, schemas, excludes, includes)
+	toRealm, err = filterRealmStrictForDialect(toRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -474,11 +473,4 @@ func executeExecutionPlan(ctx context.Context, dialect string, sess provider.Ses
 	return nil
 }
 
-func writeJSONOutput(w io.Writer, v any) error {
-	b, err := json.MarshalIndent(v, "", "  ")
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintln(w, string(b))
-	return err
-}
+

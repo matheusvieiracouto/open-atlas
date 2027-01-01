@@ -32,8 +32,10 @@ var (
 // Redactor tracks resolved secret values and replaces them with <REDACTED> in outputs.
 type Redactor struct {
 	mu       sync.RWMutex
+	seen     map[string]struct{}
 	secrets  []string
 	replacer *strings.Replacer
+	dirty    bool
 }
 
 // NewRedactor creates a new thread-safe Redactor.
@@ -48,18 +50,39 @@ func (r *Redactor) Register(val string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	for _, existing := range r.secrets {
-		if existing == val {
-			return
-		}
+	if r.seen == nil {
+		r.seen = make(map[string]struct{}, 4)
 	}
+	if _, exists := r.seen[val]; exists {
+		return
+	}
+	r.seen[val] = struct{}{}
 	r.secrets = append(r.secrets, val)
+	r.dirty = true
+}
+
+func (r *Redactor) getReplacer() *strings.Replacer {
+	r.mu.RLock()
+	if !r.dirty {
+		rep := r.replacer
+		r.mu.RUnlock()
+		return rep
+	}
+	r.mu.RUnlock()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.dirty {
+		return r.replacer
+	}
 	sort.Slice(r.secrets, func(i, j int) bool { return len(r.secrets[i]) > len(r.secrets[j]) })
 	pairs := make([]string, 0, len(r.secrets)*2)
 	for _, sec := range r.secrets {
 		pairs = append(pairs, sec, RedactedPlaceholder)
 	}
 	r.replacer = strings.NewReplacer(pairs...)
+	r.dirty = false
+	return r.replacer
 }
 
 // Redact replaces all registered secrets in s with <REDACTED>.
@@ -67,9 +90,7 @@ func (r *Redactor) Redact(s string) string {
 	if r == nil || s == "" {
 		return s
 	}
-	r.mu.RLock()
-	rep := r.replacer
-	r.mu.RUnlock()
+	rep := r.getReplacer()
 	if rep == nil {
 		return s
 	}
@@ -212,7 +233,7 @@ func ValidateCLIFlagsWithRedactor(args []string, r *Redactor) error {
 				continue
 			}
 		}
-		if flagLeft == "--format" {
+		if flagLeft == "--format" && !strings.Contains(candidate, "://") && !(reLibpqSecretParam.MatchString(candidate) && reLibpqConnParam.MatchString(candidate)) {
 			continue
 		}
 		lcand := strings.ToLower(candidate)
@@ -231,6 +252,7 @@ func ValidateCLIFlagsWithRedactor(args []string, r *Redactor) error {
 			if err := checkRemoteURLSecret(candidate); err != nil {
 				if r != nil {
 					r.Register(candidate)
+					registerExtractedURLSecrets(r, candidate)
 				}
 				return err
 			}
@@ -240,6 +262,7 @@ func ValidateCLIFlagsWithRedactor(args []string, r *Redactor) error {
 }
 
 var reLibpqSecretParam = regexp.MustCompile(`(?i)(?:^|\s)(password|sslpassword|passfile)\s*=`)
+var reLibpqConnParam = regexp.MustCompile(`(?i)(?:^|\s)(host|hostaddr|dbname|user|port|sslmode)\s*=`)
 
 func checkRemoteURLSecret(rawURL string) error {
 	if rawURL == "" {
@@ -270,4 +293,39 @@ func checkRemoteURLSecret(rawURL string) error {
 		}
 	}
 	return nil
+}
+
+var reLibpqSecretVal = regexp.MustCompile(`(?i)(?:^|\s)(?:password|sslpassword|passfile)\s*=\s*(?:'([^']*)'|(\S+))`)
+
+func registerExtractedURLSecrets(r *Redactor, raw string) {
+	if r == nil || raw == "" {
+		return
+	}
+	for _, m := range reLibpqSecretVal.FindAllStringSubmatch(raw, -1) {
+		if m[1] != "" {
+			r.Register(m[1])
+		} else if m[2] != "" {
+			r.Register(m[2])
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u == nil {
+		return
+	}
+	if u.User != nil {
+		if pw, ok := u.User.Password(); ok && pw != "" {
+			r.Register(pw)
+		}
+	}
+	q := u.Query()
+	for k, vals := range q {
+		lk := strings.ToLower(k)
+		if lk == "authtoken" || lk == "auth_token" || lk == "token" || lk == "api_token" || lk == "password" || lk == "passfile" || lk == "sslpassword" || lk == "secret" || lk == "jwt" {
+			for _, v := range vals {
+				if v != "" {
+					r.Register(v)
+				}
+			}
+		}
+	}
 }

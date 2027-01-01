@@ -81,7 +81,7 @@ func decodeRevisions(res *StmtResult) ([]provider.Revision, error) {
 		if len(row) < 12 {
 			return nil, fmt.Errorf("libsql: unexpected revision row width %d", len(row))
 		}
-		vals := make([]any, 12)
+		var vals [12]any
 		for i := 0; i < 12; i++ {
 			v, err := row[i].GoValue()
 			if err != nil {
@@ -96,11 +96,11 @@ func decodeRevisions(res *StmtResult) ([]provider.Revision, error) {
 		rev.Applied = int(asInt64(vals[3]))
 		rev.Total = int(asInt64(vals[4]))
 		if ts, ok := vals[5].(string); ok && ts != "" {
-			if parsed, pErr := time.Parse(time.RFC3339Nano, ts); pErr == nil {
-				rev.ExecutedAt = parsed
-			} else if parsed, pErr := time.Parse(time.RFC3339, ts); pErr == nil {
-				rev.ExecutedAt = parsed
+			parsed, pErr := parseRevisionTime(ts)
+			if pErr != nil {
+				return nil, fmt.Errorf("libsql: parse executed_at %q for version %q: %w", ts, rev.Version, pErr)
 			}
+			rev.ExecutedAt = parsed
 		}
 		rev.ExecutionTimeNS = asInt64(vals[6])
 		rev.Error, _ = vals[7].(string)
@@ -137,30 +137,22 @@ func (s *session) RecordApplied(ctx context.Context, tx provider.TxHandle, rev p
 	if rev.ExecutedAt.IsZero() {
 		rev.ExecutedAt = time.Now().UTC()
 	}
-	phJSON, mErr := json.Marshal(rev.PartialHashes)
-	if mErr != nil {
-		return fmt.Errorf("libsql: encode partial_hashes for version %q: %w", rev.Version, mErr)
+	var phArg any
+	if len(rev.PartialHashes) > 0 && rev.Applied < rev.Total {
+		phJSON, mErr := json.Marshal(rev.PartialHashes)
+		if mErr != nil {
+			return fmt.Errorf("libsql: encode partial_hashes for version %q: %w", rev.Version, mErr)
+		}
+		phArg = string(phJSON)
 	}
 	q := `
 		INSERT INTO atlas_schema_revisions
 			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)
-		ON CONFLICT(version) DO UPDATE SET
-			description=excluded.description,
-			type=excluded.type,
-			applied=excluded.applied,
-			total=excluded.total,
-			executed_at=excluded.executed_at,
-			execution_time=excluded.execution_time,
-			error=NULL,
-			error_stmt=NULL,
-			hash=excluded.hash,
-			partial_hashes=excluded.partial_hashes,
-			operator_version=excluded.operator_version`
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?)`
 	args := []any{
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
 		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS,
-		rev.Hash, string(phJSON), rev.OperatorVersion,
+		rev.Hash, phArg, rev.OperatorVersion,
 	}
 	if err := s.beginWriteOp(); err != nil {
 		return err
@@ -212,69 +204,77 @@ func (s *session) RecordStepApplied(ctx context.Context, version string, applied
 		return err
 	}
 	defer s.endOp()
-	st, err := s.transport.OpenStream(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = st.Close(ctx) }()
-
-	if _, err := st.Execute(ctx, "BEGIN IMMEDIATE"); err != nil {
-		return err
-	}
-	rollback := func() {
-		rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		defer cancel()
-		_, _ = st.Execute(rbCtx, "ROLLBACK")
-	}
-
-	res, err := st.Execute(ctx, `SELECT COALESCE(partial_hashes, '[]') FROM atlas_schema_revisions WHERE version = ?`, version)
-	if err != nil {
-		rollback()
-		return err
-	}
-	var hashes []string
-	if res != nil && len(res.Rows) > 0 && len(res.Rows[0]) > 0 {
-		v, gErr := res.Rows[0][0].GoValue()
-		if gErr != nil {
-			rollback()
-			return gErr
-		}
-		if raw, ok := v.(string); ok && raw != "" {
-			if uErr := json.Unmarshal([]byte(raw), &hashes); uErr != nil {
-				rollback()
-				return fmt.Errorf("libsql: invalid partial_hashes JSON for version %q: %w", version, uErr)
-			}
-		}
-	}
-	if stmtHash != "" {
-		hashes = append(hashes, stmtHash)
-	}
-	phJSON, err := json.Marshal(hashes)
-	if err != nil {
-		rollback()
-		return err
-	}
-	if _, err := st.Execute(ctx, `
+	res, err := s.transport.Execute(ctx, `
 		UPDATE atlas_schema_revisions
-		SET applied = ?, execution_time = ?, partial_hashes = ?, error = NULL, error_stmt = NULL
+		SET applied = ?,
+		    execution_time = execution_time + ?,
+		    partial_hashes = CASE
+		        WHEN ? >= total THEN NULL
+		        WHEN ? != '' THEN json_insert(CASE WHEN partial_hashes IS NOT NULL AND json_valid(partial_hashes) AND json_type(partial_hashes) = 'array' THEN partial_hashes ELSE '[]' END, '$[#]', ?)
+		        ELSE partial_hashes
+		    END,
+		    error = CASE WHEN ? >= total THEN NULL ELSE 'stratum:in_progress' END,
+		    error_stmt = NULL
 		WHERE version = ?`,
-		applied, elapsedNS, string(phJSON), version,
-	); err != nil {
-		rollback()
+		applied, elapsedNS, applied, stmtHash, stmtHash, applied, version,
+	)
+	if err != nil {
 		return err
 	}
-	if _, err := st.Execute(ctx, "COMMIT"); err != nil {
-		rollback()
-		return err
+	if res == nil || res.AffectedRowCount == 0 {
+		return fmt.Errorf("libsql: RecordStepApplied updated 0 rows for version %q", version)
 	}
 	return nil
 }
 
 func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle, rev provider.Revision, stmtHash string) error {
-	if stmtHash != "" {
-		rev.PartialHashes = append(append([]string{}, rev.PartialHashes...), stmtHash)
+	if err := s.beginWriteOp(); err != nil {
+		return err
 	}
-	return s.RecordApplied(ctx, tx, rev)
+	defer s.endOp()
+	if rev.Type == 0 {
+		rev.Type = provider.RevisionTypeExecute
+	}
+	if rev.ExecutedAt.IsZero() {
+		rev.ExecutedAt = time.Now().UTC()
+	}
+	var phVal any
+	var errVal any
+	if rev.Applied < rev.Total {
+		errVal = "stratum:in_progress"
+		if stmtHash != "" {
+			b, mErr := json.Marshal([]string{stmtHash})
+			if mErr != nil {
+				return fmt.Errorf("libsql: encode partial_hashes for version %q: %w", rev.Version, mErr)
+			}
+			phVal = string(b)
+		}
+	}
+	q := `
+		INSERT INTO atlas_schema_revisions
+			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+		ON CONFLICT(version) DO UPDATE SET
+			applied = excluded.applied,
+			execution_time = atlas_schema_revisions.execution_time + excluded.execution_time,
+			partial_hashes = CASE
+				WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL
+				WHEN ? != '' THEN json_insert(CASE WHEN atlas_schema_revisions.partial_hashes IS NOT NULL AND json_valid(atlas_schema_revisions.partial_hashes) AND json_type(atlas_schema_revisions.partial_hashes) = 'array' THEN atlas_schema_revisions.partial_hashes ELSE '[]' END, '$[#]', ?)
+				ELSE atlas_schema_revisions.partial_hashes
+			END,
+			error = CASE WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL ELSE 'stratum:in_progress' END,
+			error_stmt = NULL`
+	args := []any{
+		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
+		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS, errVal,
+		rev.Hash, phVal, rev.OperatorVersion,
+		stmtHash, stmtHash,
+	}
+	if tx != nil {
+		return tx.Exec(ctx, q, args...)
+	}
+	_, err := s.transport.Execute(ctx, q, args...)
+	return err
 }
 
 func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) error {
@@ -297,14 +297,34 @@ func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) erro
 			(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(version) DO UPDATE SET
-			applied=excluded.applied,
-			execution_time=excluded.execution_time,
+			applied=CASE WHEN excluded.applied > 0 THEN excluded.applied ELSE atlas_schema_revisions.applied END,
+			execution_time=atlas_schema_revisions.execution_time + excluded.execution_time,
 			error=excluded.error,
 			error_stmt=excluded.error_stmt,
-			partial_hashes=excluded.partial_hashes`,
+			partial_hashes=CASE WHEN excluded.partial_hashes IS NOT NULL AND excluded.partial_hashes != 'null' AND excluded.partial_hashes != '[]' THEN excluded.partial_hashes ELSE atlas_schema_revisions.partial_hashes END`,
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
 		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS,
 		rev.Error, rev.ErrorStmt, rev.Hash, string(phJSON), rev.OperatorVersion,
 	)
 	return err
+}
+
+func parseRevisionTime(ts string) (time.Time, error) {
+	layouts := []string{
+		time.RFC3339Nano,
+		time.RFC3339,
+		"2006-01-02 15:04:05.999999999 -0700 MST",
+		"2006-01-02 15:04:05 -0700 MST",
+		"2006-01-02 15:04:05.999999999Z07:00",
+		"2006-01-02 15:04:05",
+	}
+	var lastErr error
+	for _, layout := range layouts {
+		if t, err := time.Parse(layout, ts); err == nil {
+			return t, nil
+		} else {
+			lastErr = err
+		}
+	}
+	return time.Time{}, lastErr
 }

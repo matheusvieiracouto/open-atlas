@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -20,7 +21,7 @@ type migrateSetReport struct {
 }
 
 func runMigrateSet(ctx context.Context, args []string, rawVersion string, stdout, _ io.Writer) error {
-	_, envObj, err := loadOptionalProjectEnv(args)
+	proj, envObj, err := loadOptionalProjectEnv(args)
 	if err != nil {
 		return err
 	}
@@ -30,10 +31,7 @@ func runMigrateSet(ctx context.Context, args []string, rawVersion string, stdout
 		return err
 	}
 
-	dirURL := flagValue(args, "--dir", "")
-	if dirURL == "" && envObj != nil {
-		dirURL = envObj.Migration.Dir
-	}
+	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "")
 	revSchema := flagValue(args, "--revisions-schema", "")
 	if revSchema == "" && envObj != nil {
 		revSchema = envObj.Migration.RevisionsSchema
@@ -67,12 +65,19 @@ func runMigrateSet(ctx context.Context, args []string, rawVersion string, stdout
 	var files []*migdir.File
 	fileHashes := make(map[string]string)
 	if targetVersion != "" {
-		if dirURL == "" {
+		if !hasExplicitDir {
 			return fmt.Errorf("migrate set: flag --dir é obrigatória ao informar uma versão (%q)", targetVersion)
 		}
-		d, err := migdir.Open(dirURL)
+		dirURI, dirFromConfig, err := resolveMigrationDirURI(args, envObj)
+		if err != nil {
+			return err
+		}
+		d, err := migdir.Open(dirURI)
 		if err != nil {
 			return fmt.Errorf("migrate set: abrir diretório: %w", err)
+		}
+		if dirFromConfig && !filepath.IsAbs(d.Path) && proj != nil && proj.BaseDir != "" {
+			d.Path = filepath.Join(proj.BaseDir, d.Path)
 		}
 		if err := migdir.ValidateSum(d); err != nil {
 			return fmt.Errorf("migrate set: integridade do diretório falhou: %w", err)

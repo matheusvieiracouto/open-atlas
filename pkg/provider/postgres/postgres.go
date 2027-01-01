@@ -141,8 +141,8 @@ func (p *Provider) Open(ctx context.Context, dsn string, opts provider.OpenOptio
 		_ = migConn.Close(context.Background())
 		return nil, fmt.Errorf("postgres: connect aux-conn: %w", auxErr)
 	}
-	var verStr string
-	if err := auxConn.QueryRow(ctx, "SHOW server_version").Scan(&verStr); err != nil {
+	verStr, err := pgServerVersionFromConn(ctx, auxConn)
+	if err != nil {
 		_ = migConn.Close(context.Background())
 		_ = auxConn.Close(context.Background())
 		return nil, fmt.Errorf("postgres: query server_version: %w", err)
@@ -442,6 +442,7 @@ type session struct {
 	closed           bool
 	migConn          *pgx.Conn
 	auxConn          *pgx.Conn
+	cachedIdentity   *plan.TargetIdentity
 }
 
 func (s *session) revTableSQL() string {
@@ -459,6 +460,9 @@ func (s *session) Identity(ctx context.Context) (plan.TargetIdentity, error) {
 	defer s.auxMu.Unlock()
 	if s.closed || s.auxConn == nil {
 		return plan.TargetIdentity{}, provider.ErrSessionClosed
+	}
+	if s.cachedIdentity != nil {
+		return cloneTargetIdentity(*s.cachedIdentity), nil
 	}
 
 	var ver, dbOID, searchPath, pwEnc, clusterID string
@@ -491,7 +495,7 @@ func (s *session) Identity(ctx context.Context) (plan.TargetIdentity, error) {
 		dbID = "pg:" + clusterID + ":oid:" + dbOID
 	}
 
-	return plan.TargetIdentity{
+	id := plan.TargetIdentity{
 		Dialect:       "postgres",
 		Engine:        "postgres",
 		EngineVersion: ver,
@@ -522,7 +526,22 @@ func (s *session) Identity(ctx context.Context) (plan.TargetIdentity, error) {
 			Recovery: "pg-reconcile-and-drop-invalid",
 		},
 		Metadata: meta,
-	}, nil
+	}
+	if clusterID != "" {
+		s.cachedIdentity = &id
+	}
+	return cloneTargetIdentity(id), nil
+}
+
+func cloneTargetIdentity(in plan.TargetIdentity) plan.TargetIdentity {
+	if in.Metadata != nil {
+		m := make(map[string]string, len(in.Metadata))
+		for k, v := range in.Metadata {
+			m[k] = v
+		}
+		in.Metadata = m
+	}
+	return in
 }
 
 func (s *session) Inspector() provider.Inspector           { return s }
@@ -642,7 +661,6 @@ func (s *session) InspectSchema(ctx context.Context, name string, _ provider.Ins
 			c.relrowsecurity,
 			c.relforcerowsecurity,
 			c.relhasrules,
-			EXISTS (SELECT 1 FROM pg_catalog.pg_trigger tg WHERE tg.tgrelid = c.oid AND NOT tg.tgisinternal),
 			c.reloptions IS NOT NULL,
 			c.relacl IS NOT NULL,
 			c.reloftype != 0,
@@ -699,14 +717,14 @@ func (s *session) InspectSchema(ctx context.Context, name string, _ provider.Ins
 
 	for rows.Next() {
 		var relName, relKind, relPersistence, relReplIdent, amName string
-		var relIsPart, relHasSub, relRLS, relForceRLS, relHasRules, relHasTrigs bool
+		var relIsPart, relHasSub, relRLS, relForceRLS, relHasRules bool
 		var hasRelOpts, hasRelACL, isTypedTbl, hasCustomTS, hasPartBound bool
 		var colName, colType, colDefault, attGen, attIdent, attComp *string
 		var isNull, hasCustomCollation, hasColACL, hasColOpts, hasColFDW, hasCustomStorage *bool
 
 		if err := rows.Scan(
 			&relName, &relKind, &relPersistence, &relIsPart, &relHasSub,
-			&relRLS, &relForceRLS, &relHasRules, &relHasTrigs,
+			&relRLS, &relForceRLS, &relHasRules,
 			&hasRelOpts, &hasRelACL, &isTypedTbl, &relReplIdent,
 			&hasCustomTS, &hasPartBound, &amName,
 			&colName, &colType, &isNull, &colDefault, &attGen, &attIdent,
@@ -1823,18 +1841,13 @@ func (s *session) ListRevisions(ctx context.Context) ([]provider.Revision, error
 			return nil, err
 		}
 		if partialJSON != "" && partialJSON != "null" {
-			if err := jsonUnmarshalStrings(partialJSON, &r.PartialHashes); err != nil {
+			if err := unmarshalJSONStrings(partialJSON, &r.PartialHashes); err != nil {
 				return nil, fmt.Errorf("postgres: decode partial_hashes for %q: %w", r.Version, err)
 			}
 		}
 		out = append(out, r)
 	}
 	return out, rows.Err()
-}
-
-func jsonUnmarshalStrings(raw string, dst *[]string) error {
-	// lightweight helper importing encoding/json
-	return unmarshalJSONStrings(raw, dst)
 }
 
 // ListRevisionsTx reads revisions INSIDE the active transaction (Parte A6).
@@ -1947,9 +1960,13 @@ func (s *session) RecordStepApplied(ctx context.Context, version string, applied
 		UPDATE %s
 		SET
 			applied = $1,
-			partial_hashes = CASE WHEN $1 >= total THEN NULL ELSE COALESCE(partial_hashes, '[]'::jsonb) || to_jsonb($2::text) END,
+			partial_hashes = CASE
+				WHEN $1 >= total THEN NULL
+				WHEN $2 != '' THEN COALESCE(partial_hashes, '[]'::jsonb) || to_jsonb($2::text)
+				ELSE partial_hashes
+			END,
 			execution_time = execution_time + $3,
-			error = NULL,
+			error = CASE WHEN $1 >= total THEN NULL ELSE 'stratum:in_progress' END,
 			error_stmt = NULL
 		WHERE version = $4`, s.revTableSQL()),
 		applied, stmtHash, elapsedNS, version)
@@ -1968,28 +1985,33 @@ func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle,
 		return fmt.Errorf("postgres: RecordStepAppliedTx requires non-nil tx")
 	}
 	var phVal any
+	var errVal any
 	if rev.Applied < rev.Total {
-		s, err := marshalJSONStrings([]string{stmtHash})
-		if err != nil {
-			return err
+		errVal = "stratum:in_progress"
+		if stmtHash != "" {
+			encoded, err := marshalJSONStrings([]string{stmtHash})
+			if err != nil {
+				return err
+			}
+			phVal = encoded
 		}
-		phVal = s
 	}
 	return tx.Exec(ctx, fmt.Sprintf(`
 		INSERT INTO %s AS r
 		(version, description, type, applied, total, executed_at, execution_time, error, error_stmt, hash, partial_hashes, operator_version)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, NULL, $8, $9::jsonb, $10)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10::jsonb, $11)
 		ON CONFLICT (version) DO UPDATE SET
 			applied = excluded.applied,
 			partial_hashes = CASE
 				WHEN excluded.applied >= r.total THEN NULL
-				ELSE COALESCE(r.partial_hashes, '[]'::jsonb) || to_jsonb($11::text)
+				WHEN $12 != '' THEN COALESCE(r.partial_hashes, '[]'::jsonb) || to_jsonb($12::text)
+				ELSE r.partial_hashes
 			END,
 			execution_time = r.execution_time + excluded.execution_time,
-			error = NULL,
+			error = CASE WHEN excluded.applied >= r.total THEN NULL ELSE 'stratum:in_progress' END,
 			error_stmt = NULL`, s.revTableSQL()),
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
-		rev.ExecutedAt.UTC(), rev.ExecutionTimeNS, rev.Hash, phVal, rev.OperatorVersion, stmtHash)
+		rev.ExecutedAt.UTC(), rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion, stmtHash)
 }
 
 func (s *session) RecordFailure(ctx context.Context, rev provider.Revision) error {
@@ -2058,14 +2080,83 @@ func (t *pgTxHandle) Exec(ctx context.Context, query string, args ...any) error 
 	_, err := t.tx.Exec(ctx, query, args...)
 	return err
 }
-func (t *pgTxHandle) QueryRow(ctx context.Context, query string, args ...any) provider.RowScanner {
-	if t.sess != nil {
-		t.sess.mu.RLock()
-		defer t.sess.mu.RUnlock()
-		t.sess.migMu.Lock()
-		defer t.sess.migMu.Unlock()
+
+type lockedPGRowScanner struct {
+	sess  *session
+	tx    pgx.Tx
+	ctx   context.Context
+	query string
+	args  []any
+}
+
+func (r *lockedPGRowScanner) Scan(dest ...any) error {
+	if r.sess != nil {
+		r.sess.mu.RLock()
+		defer r.sess.mu.RUnlock()
+		r.sess.migMu.Lock()
+		defer r.sess.migMu.Unlock()
+		if r.sess.closed || r.sess.migConn == nil {
+			return provider.ErrSessionClosed
+		}
 	}
-	return t.tx.QueryRow(ctx, query, args...)
+	if r.tx == nil {
+		return pgx.ErrTxClosed
+	}
+	return r.tx.QueryRow(r.ctx, r.query, r.args...).Scan(dest...)
+}
+
+func (t *pgTxHandle) QueryRow(ctx context.Context, query string, args ...any) provider.RowScanner {
+	return &lockedPGRowScanner{
+		sess:  t.sess,
+		tx:    t.tx,
+		ctx:   ctx,
+		query: query,
+		args:  args,
+	}
+}
+
+type lockedPGAuxRowScanner struct {
+	sess  *session
+	ctx   context.Context
+	query string
+	args  []any
+}
+
+func (r *lockedPGAuxRowScanner) Scan(dest ...any) error {
+	if r.sess == nil {
+		return provider.ErrSessionClosed
+	}
+	r.sess.mu.RLock()
+	defer r.sess.mu.RUnlock()
+	r.sess.auxMu.Lock()
+	defer r.sess.auxMu.Unlock()
+	if r.sess.closed || r.sess.auxConn == nil {
+		return provider.ErrSessionClosed
+	}
+	return r.sess.auxConn.QueryRow(r.ctx, r.query, r.args...).Scan(dest...)
+}
+
+// QueryRowNonTx executes a read-only query on auxConn without opening a transaction (PQ-PROV-05).
+func (s *session) QueryRowNonTx(ctx context.Context, query string, args ...any) provider.RowScanner {
+	return &lockedPGAuxRowScanner{
+		sess:  s,
+		ctx:   ctx,
+		query: query,
+		args:  args,
+	}
+}
+
+func pgServerVersionFromConn(ctx context.Context, conn *pgx.Conn) (string, error) {
+	if conn != nil && conn.PgConn() != nil {
+		if v := strings.TrimSpace(conn.PgConn().ParameterStatus("server_version")); v != "" {
+			return v, nil
+		}
+	}
+	var verStr string
+	if err := conn.QueryRow(ctx, "SHOW server_version").Scan(&verStr); err != nil {
+		return "", err
+	}
+	return verStr, nil
 }
 func (t *pgTxHandle) Commit(ctx context.Context) error {
 	if t.sess != nil {

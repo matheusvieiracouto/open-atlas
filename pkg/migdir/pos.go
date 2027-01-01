@@ -1,6 +1,7 @@
 package migdir
 
 import (
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
@@ -22,11 +23,30 @@ type SourcePos struct {
 
 // ParseAtlasPos extracts and validates all `atlas:pos` directives from SQL (`-- atlas:pos ...`)
 // or HCL (`# atlas:pos ...`, `// atlas:pos ...`) content.
+var atlasPosNeedle = []byte("atlas:pos")
+
 func ParseAtlasPos(content []byte) ([]SourcePos, error) {
-	lines := strings.Split(strings.ReplaceAll(string(content), "\r\n", "\n"), "\n")
+	if !bytes.Contains(content, atlasPosNeedle) {
+		return nil, nil
+	}
 	var out []SourcePos
-	for idx, rawLine := range lines {
-		trimmed := strings.TrimSpace(rawLine)
+	rest := content
+	for idx := 0; len(rest) > 0; idx++ {
+		var lineBytes []byte
+		if nl := bytes.IndexByte(rest, '\n'); nl >= 0 {
+			lineBytes = rest[:nl]
+			rest = rest[nl+1:]
+		} else {
+			lineBytes = rest
+			rest = nil
+		}
+		if len(lineBytes) > 0 && lineBytes[len(lineBytes)-1] == '\r' {
+			lineBytes = lineBytes[:len(lineBytes)-1]
+		}
+		if !bytes.Contains(lineBytes, atlasPosNeedle) {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(lineBytes))
 		var body string
 		switch {
 		case strings.HasPrefix(trimmed, "--"):

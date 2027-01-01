@@ -192,9 +192,14 @@ func sameIdentity(a, b sqliteIdentity) bool {
 //
 // It never modifies or wipes devURL.
 func ValidateDevURL(ctx context.Context, devURL string, targetURLs ...string) error {
+	_, err := validateDevURLAndIdentity(ctx, devURL, targetURLs...)
+	return err
+}
+
+func validateDevURLAndIdentity(ctx context.Context, devURL string, targetURLs ...string) (sqliteIdentity, error) {
 	devID, err := resolveIdentity(devURL)
 	if err != nil {
-		return err
+		return sqliteIdentity{}, err
 	}
 	for _, tURL := range targetURLs {
 		if strings.TrimSpace(tURL) == "" {
@@ -206,35 +211,35 @@ func ValidateDevURL(ctx context.Context, devURL string, targetURLs ...string) er
 			continue
 		}
 		if sameIdentity(devID, tID) {
-			return fmt.Errorf("%w: dev=%q and target=%q resolve to the same file (%s)", ErrDevSameAsTarget, devURL, tURL, devID.canonicalPath)
+			return sqliteIdentity{}, fmt.Errorf("%w: dev=%q and target=%q resolve to the same file (%s)", ErrDevSameAsTarget, devURL, tURL, devID.canonicalPath)
 		}
 	}
 
 	if devID.isMemory {
-		return nil
+		return devID, nil
 	}
 
 	// If file does not exist yet, it is empty by definition.
 	if !devID.exists {
-		return nil
+		return devID, nil
 	}
 
 	// Open read-only / inspect without creating or wiping anything.
 	p := sqlite.New()
 	sess, err := p.Open(ctx, devID.canonicalPath, provider.OpenOptions{ReadOnly: true})
 	if err != nil {
-		return fmt.Errorf("%w: cannot open dev database %q: %v", ErrInvalidDevURL, devURL, err)
+		return sqliteIdentity{}, fmt.Errorf("%w: cannot open dev database %q: %v", ErrInvalidDevURL, devURL, err)
 	}
 	defer sess.Close(ctx)
 
 	empty, err := sess.Inspector().IsEmptyForDev(ctx)
 	if err != nil {
-		return fmt.Errorf("%w: inspecting dev database %q: %v", ErrInvalidDevURL, devURL, err)
+		return sqliteIdentity{}, fmt.Errorf("%w: inspecting dev database %q: %v", ErrInvalidDevURL, devURL, err)
 	}
 	if !empty {
-		return fmt.Errorf("%w: %q already contains schema objects", ErrDevNotEmpty, devURL)
+		return sqliteIdentity{}, fmt.Errorf("%w: %q already contains schema objects", ErrDevNotEmpty, devURL)
 	}
-	return nil
+	return devID, nil
 }
 
 // OpenValidatedDevSession validates devURL against targetURLs and opens a clean SQLite session.
@@ -250,11 +255,7 @@ func OpenValidatedDevSession(ctx context.Context, devURL string, targetURLs ...s
 		return sess, func() { _ = sess.Close(context.Background()) }, nil
 	}
 
-	if err := ValidateDevURL(ctx, devURL, targetURLs...); err != nil {
-		return nil, nil, err
-	}
-
-	devID, err := resolveIdentity(devURL)
+	devID, err := validateDevURLAndIdentity(ctx, devURL, targetURLs...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -311,10 +312,7 @@ func EvalLabeledSQL(ctx context.Context, devURL string, stmts []sqlite.LabeledSt
 	if strings.TrimSpace(devURL) == "" {
 		return sqlite.EvalSQLStatementsSandboxed(ctx, ":memory:", stmts)
 	}
-	if err := ValidateDevURL(ctx, devURL, targetURLs...); err != nil {
-		return nil, err
-	}
-	devID, err := resolveIdentity(devURL)
+	devID, err := validateDevURLAndIdentity(ctx, devURL, targetURLs...)
 	if err != nil {
 		return nil, err
 	}

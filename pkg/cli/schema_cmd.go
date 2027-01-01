@@ -251,7 +251,7 @@ func runSchemaInspect(ctx context.Context, args []string, stdout, stderr io.Writ
 	if err != nil {
 		return err
 	}
-	realm, err = filterRealmStrict(realm, schemas, excludes, includes)
+	realm, err = filterRealmStrictForDialect(realm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -273,12 +273,7 @@ func renderInspectOutput(ctx context.Context, dialect string, realm *schema.Real
 		return err
 	}
 	if strings.EqualFold(f, "json") {
-		b, err := json.MarshalIndent(realm, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(b))
-		return err
+		return writeJSONOutput(stdout, realm)
 	}
 	if strings.EqualFold(f, "sql") {
 		sqlOut, err := renderRealmSQL(ctx, dialect, realm)
@@ -466,14 +461,14 @@ func runSchemaDiff(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return err
 	}
-	fromRealm, err = filterRealmStrict(fromRealm, schemas, excludes, includes)
+	fromRealm, err = filterRealmStrictForDialect(fromRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
 	if err := reportUnsupportedObjects(fromRealm, stderr); err != nil {
 		return err
 	}
-	toRealm, err = filterRealmStrict(toRealm, schemas, excludes, includes)
+	toRealm, err = filterRealmStrictForDialect(toRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -522,11 +517,7 @@ func runSchemaDiff(ctx context.Context, args []string, stdout, stderr io.Writer)
 	case f == "" || strings.EqualFold(f, "sql"):
 		_, writeErr = io.WriteString(stdout, sqlOut)
 	case strings.EqualFold(f, "json"):
-		b, err := json.MarshalIndent(ep, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, writeErr = fmt.Fprintln(stdout, string(b))
+		writeErr = writeJSONOutput(stdout, ep)
 	default:
 		tmpl, err := template.New("diff").Funcs(template.FuncMap{
 			"sql": func(v any, indent ...string) string {

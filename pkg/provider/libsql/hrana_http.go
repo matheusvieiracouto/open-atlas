@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -187,6 +188,20 @@ func (c *HTTPClient) Execute(ctx context.Context, sqlStmt string, args ...any) (
 	return res.Response.Result, nil
 }
 
+func batchMayMutate(stmts []Stmt) bool {
+	for _, st := range stmts {
+		u := strings.ToUpper(strings.TrimSpace(st.SQL))
+		if u == "" {
+			continue
+		}
+		if strings.HasPrefix(u, "SELECT") || strings.HasPrefix(u, "EXPLAIN") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 func (c *HTTPClient) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResult, error) {
 	b := buildAtomicBatch(stmts)
 	resp, err := c.pipeline(ctx, "", PipelineReq{
@@ -196,6 +211,9 @@ func (c *HTTPClient) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResu
 		},
 	})
 	if err != nil {
+		if batchMayMutate(stmts) && !errors.Is(err, provider.ErrDefiniteDBReject) && !errors.Is(err, provider.ErrAmbiguousStep) {
+			return nil, fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, err)
+		}
 		return nil, err
 	}
 	if len(resp.Results) == 0 {
@@ -336,15 +354,14 @@ func (s *httpStream) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResu
 	if s.closed {
 		return nil, provider.ErrSessionClosed
 	}
-	hadBaton := s.baton != nil && *s.baton != ""
 	b := buildAtomicBatch(stmts)
 	resp, err := s.client.pipeline(ctx, s.baseURL, PipelineReq{
 		Baton:    s.baton,
 		Requests: []StreamRequest{{Type: "batch", Batch: &b}},
 	})
 	if err != nil {
-		if hadBaton {
-			s.baton = nil
+		s.baton = nil
+		if !errors.Is(err, provider.ErrDefiniteDBReject) {
 			return nil, fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, err)
 		}
 		return nil, err
@@ -352,11 +369,8 @@ func (s *httpStream) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResu
 	if resp.BaseURL != nil && *resp.BaseURL != "" {
 		validBase, bErr := validateBaseURLOverride(s.client.baseURL, *resp.BaseURL)
 		if bErr != nil {
-			if hadBaton {
-				s.baton = nil
-				return nil, s.client.redactErr(fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, bErr))
-			}
-			return nil, bErr
+			s.baton = nil
+			return nil, s.client.redactErr(fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, bErr))
 		}
 		s.baseURL = validBase
 	}

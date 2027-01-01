@@ -118,6 +118,9 @@ func runSchemaPlan(ctx context.Context, args []string, stdout, stderr io.Writer)
 			devURL = resolvedDev[0]
 		}
 	}
+	if err := rejectAtlasCloudURIs(append(append(append([]string(nil), fromURIs...), toURIs...), devURL)...); err != nil {
+		return err
+	}
 
 	dialectURIs := append(append([]string(nil), fromURIs...), toURIs...)
 	if devURL != "" {
@@ -159,7 +162,7 @@ func runSchemaPlan(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return fmt.Errorf("schema plan: carregar --from: %w", err)
 	}
-	fromRealm, err = filterRealmStrict(fromRealm, schemas, excludes, includes)
+	fromRealm, err = filterRealmStrictForDialect(fromRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -177,7 +180,7 @@ func runSchemaPlan(ctx context.Context, args []string, stdout, stderr io.Writer)
 	if err != nil {
 		return fmt.Errorf("schema plan: carregar --to: %w", err)
 	}
-	toRealm, err = filterRealmStrict(toRealm, schemas, excludes, includes)
+	toRealm, err = filterRealmStrictForDialect(toRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}

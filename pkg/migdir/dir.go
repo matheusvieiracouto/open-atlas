@@ -199,6 +199,9 @@ func (f *File) Directive(name string) []string {
 		if !strings.HasPrefix(trimmed, "--") && !strings.HasPrefix(trimmed, "#") {
 			break
 		}
+		if !bytes.Contains(rawLine, []byte("atlas:")) {
+			continue
+		}
 		if val, ok := matchDirective(trimmed, name); ok {
 			out = append(out, strings.TrimSpace(val))
 		}
@@ -284,7 +287,7 @@ func SplitStatements(f *File, dialect string) ([]Stmt, error) {
 
 func splitSQL(src, dialect, delim string) ([]string, error) {
 	if delim != ";" {
-		return splitByCustomDelimiter(src, delim), nil
+		return splitByCustomDelimiter(src, delim, dialect), nil
 	}
 	toks, err := sqlcheck.TokenizeAll(dialect, src)
 	if err != nil {
@@ -427,10 +430,13 @@ func hasExecutableTokens(dialect, s string) bool {
 	return len(toks) > 0
 }
 
-func splitByCustomDelimiter(src, delim string) []string {
+func splitByCustomDelimiter(src, delim, dialect string) []string {
 	if delim == "" {
 		return nil
 	}
+	dLow := strings.ToLower(strings.TrimSpace(dialect))
+	isPG := dLow == "postgres" || dLow == "postgresql" || dLow == "pg"
+	isSQLite := !isPG
 	var out []string
 	start := 0
 	n := len(src)
@@ -467,8 +473,8 @@ func splitByCustomDelimiter(src, delim string) []string {
 			}
 			continue
 		}
-		// Skip PostgreSQL E'...' escaped strings
-		if (c == 'E' || c == 'e') && i+1 < n && src[i+1] == '\'' {
+		// Skip PostgreSQL E'...' escaped strings (only in PG dialect and on token boundary)
+		if isPG && (c == 'E' || c == 'e') && (i == 0 || !isMigIdentByte(src[i-1])) && i+1 < n && src[i+1] == '\'' {
 			i += 2
 			for i < n {
 				if src[i] == '\\' && i+1 < n {
@@ -487,8 +493,24 @@ func splitByCustomDelimiter(src, delim string) []string {
 			}
 			continue
 		}
-		// Skip SQLite bracket-quoted identifiers ([...])
-		if c == '[' {
+		// Skip PostgreSQL U&'...' unicode strings
+		if isPG && (c == 'U' || c == 'u') && i+2 < n && src[i+1] == '&' && src[i+2] == '\'' {
+			i += 3
+			for i < n {
+				if src[i] == '\'' {
+					i++
+					if i < n && src[i] == '\'' {
+						i++
+						continue
+					}
+					break
+				}
+				i++
+			}
+			continue
+		}
+		// Skip SQLite bracket-quoted identifiers ([...]) only in SQLite dialect
+		if isSQLite && c == '[' {
 			i++
 			for i < n && src[i] != ']' {
 				i++
@@ -498,8 +520,8 @@ func splitByCustomDelimiter(src, delim string) []string {
 			}
 			continue
 		}
-		// Skip PostgreSQL dollar-quoted strings ($tag$...$tag$)
-		if c == '$' {
+		// Skip PostgreSQL dollar-quoted strings ($tag$...$tag$) only in PG dialect
+		if isPG && c == '$' {
 			j := i + 1
 			for j < n && (src[j] == '_' || (src[j] >= 'a' && src[j] <= 'z') || (src[j] >= 'A' && src[j] <= 'Z') || (j > i+1 && src[j] >= '0' && src[j] <= '9')) {
 				j++
@@ -534,7 +556,7 @@ func splitByCustomDelimiter(src, delim string) []string {
 		}
 		if i+dlen <= n && src[i:i+dlen] == delim {
 			chunk := strings.TrimSpace(src[start:i])
-			if hasExecutableTokens("", chunk) {
+			if hasExecutableTokens(dialect, chunk) {
 				out = append(out, chunk)
 			}
 			i += dlen
@@ -545,7 +567,7 @@ func splitByCustomDelimiter(src, delim string) []string {
 	}
 	if start < n {
 		chunk := strings.TrimSpace(src[start:])
-		if hasExecutableTokens("", chunk) {
+		if hasExecutableTokens(dialect, chunk) {
 			out = append(out, chunk)
 		}
 	}
@@ -743,4 +765,8 @@ func (d *LocalDir) writeFileExclusive(name string, content []byte) error {
 		return nil
 	}
 	return nil
+}
+
+func isMigIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '$'
 }

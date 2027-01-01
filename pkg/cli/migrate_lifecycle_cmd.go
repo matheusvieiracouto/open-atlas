@@ -128,6 +128,9 @@ func runMigrateDown(ctx context.Context, args []string, rawCount string, stdout,
 		}
 		devURL = dr[0]
 	}
+	if err := rejectAtlasCloudURIs(devURL); err != nil {
+		return err
+	}
 
 	if format != "" && !strings.EqualFold(format, "text") && !strings.EqualFold(format, "json") {
 		return fmt.Errorf("formato não suportado em migrate down: %q (use text ou json)", format)
@@ -487,6 +490,9 @@ func runMigrateCheckpoint(ctx context.Context, args []string, stdout, stderr io.
 			return dErr
 		}
 		devURL = dr[0]
+	}
+	if err := rejectAtlasCloudURIs(devURL); err != nil {
+		return err
 	}
 	if tag == "" {
 		tag = "checkpoint"

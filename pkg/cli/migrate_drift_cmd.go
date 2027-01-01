@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
@@ -158,15 +157,11 @@ func runMigrateDrift(ctx context.Context, args []string, stdout, _ io.Writer) er
 	}
 
 	if strings.EqualFold(format, "json") {
-		b, err := json.MarshalIndent(migrateDriftReport{
+		if err := writeJSONOutput(stdout, migrateDriftReport{
 			Status:           status,
 			AppliedRevisions: len(appliedFiles),
 			Changes:          summaries,
-		}, "", "  ")
-		if err != nil {
-			return err
-		}
-		if _, err := fmt.Fprintln(stdout, string(b)); err != nil {
+		}); err != nil {
 			return err
 		}
 	} else if len(summaries) == 0 {

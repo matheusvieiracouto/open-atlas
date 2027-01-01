@@ -37,16 +37,13 @@ var (
 )
 
 func runMigrateImport(_ context.Context, args []string, stdout, _ io.Writer) error {
-	_, envObj, err := loadOptionalProjectEnv(args)
+	proj, envObj, err := loadOptionalProjectEnv(args)
 	if err != nil {
 		return err
 	}
 
 	fromURL := flagValue(args, "--from", "-f")
-	dirURL := flagValue(args, "--dir", "")
-	if dirURL == "" && envObj != nil {
-		dirURL = envObj.Migration.Dir
-	}
+	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "")
 	dirFormat := strings.ToLower(strings.TrimSpace(flagValue(args, "--dir-format", "")))
 	format := strings.TrimSpace(flagValue(args, "--format", ""))
 	if format != "" && !strings.EqualFold(format, "text") && !strings.EqualFold(format, "json") {
@@ -56,20 +53,30 @@ func runMigrateImport(_ context.Context, args []string, stdout, _ io.Writer) err
 	if fromURL == "" {
 		return fmt.Errorf("migrate import: flag --from é obrigatória (diretório de origem)")
 	}
-	if dirURL == "" {
+	if !hasExplicitDir {
 		return fmt.Errorf("migrate import: flag --dir é obrigatória (diretório de destino)")
 	}
 	if dirFormat == "" {
 		return fmt.Errorf("migrate import: flag --dir-format é obrigatória (flyway, goose, golang-migrate ou prisma)")
 	}
 
+	if err := rejectAtlasCloudURIs(fromURL); err != nil {
+		return err
+	}
+	dirURI, dirFromConfig, err := resolveMigrationDirURI(args, envObj)
+	if err != nil {
+		return err
+	}
 	fromDir, err := migdir.Open(fromURL)
 	if err != nil {
 		return fmt.Errorf("migrate import: --from inválido: %w", err)
 	}
-	destDir, err := migdir.Open(dirURL)
+	destDir, err := migdir.Open(dirURI)
 	if err != nil {
 		return fmt.Errorf("migrate import: --dir inválido: %w", err)
+	}
+	if dirFromConfig && !filepath.IsAbs(destDir.Path) && proj != nil && proj.BaseDir != "" {
+		destDir.Path = filepath.Join(proj.BaseDir, destDir.Path)
 	}
 	fromPath := fromDir.Path
 	destPath := destDir.Path

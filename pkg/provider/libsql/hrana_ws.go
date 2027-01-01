@@ -34,13 +34,15 @@ const (
 // WSClient implements a pure-Go, zero-dependency RFC 6455 WebSocket client
 // speaking the Hrana v2 JSON protocol (LIB-01).
 type WSClient struct {
-	mu       sync.Mutex
-	conn     net.Conn
-	br       *bufio.Reader
-	redactor *secret.Redactor
-	nextReq  atomic.Int32
-	nextStr  atomic.Int32
-	closed   bool
+	mu           sync.Mutex
+	conn         net.Conn
+	br           *bufio.Reader
+	redactor     *secret.Redactor
+	nextReq      atomic.Int32
+	nextStr      atomic.Int32
+	closed       bool
+	sharedMu     sync.Mutex
+	sharedStream *wsStream
 }
 
 // DialWS performs an RFC 6455 WebSocket upgrade and Hrana "hello" handshake.
@@ -397,25 +399,57 @@ func (c *WSClient) OpenStream(ctx context.Context) (hranaStream, error) {
 	return &wsStream{client: c, streamID: sid}, nil
 }
 
-func (c *WSClient) Execute(ctx context.Context, sqlStmt string, args ...any) (*StmtResult, error) {
+func (c *WSClient) getOrOpenSharedStreamLocked(ctx context.Context) (*wsStream, error) {
+	if c.sharedStream != nil && !c.sharedStream.closed {
+		return c.sharedStream, nil
+	}
 	st, err := c.OpenStream(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = st.Close(ctx) }()
-	return st.Execute(ctx, sqlStmt, args...)
+	c.sharedStream = st.(*wsStream)
+	return c.sharedStream, nil
+}
+
+func (c *WSClient) resetSharedStreamLocked(ctx context.Context) {
+	if c.sharedStream != nil {
+		_ = c.sharedStream.Close(context.WithoutCancel(ctx))
+		c.sharedStream = nil
+	}
+}
+
+func (c *WSClient) Execute(ctx context.Context, sqlStmt string, args ...any) (*StmtResult, error) {
+	c.sharedMu.Lock()
+	defer c.sharedMu.Unlock()
+	st, err := c.getOrOpenSharedStreamLocked(ctx)
+	if err != nil {
+		return nil, err
+	}
+	res, err := st.Execute(ctx, sqlStmt, args...)
+	if err != nil && !errors.Is(err, provider.ErrDefiniteDBReject) {
+		c.resetSharedStreamLocked(ctx)
+	}
+	return res, err
 }
 
 func (c *WSClient) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResult, error) {
-	st, err := c.OpenStream(ctx)
+	c.sharedMu.Lock()
+	defer c.sharedMu.Unlock()
+	st, err := c.getOrOpenSharedStreamLocked(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = st.Close(ctx) }()
-	return st.ExecuteBatch(ctx, stmts)
+	res, err := st.ExecuteBatch(ctx, stmts)
+	if err != nil && !errors.Is(err, provider.ErrDefiniteDBReject) {
+		c.resetSharedStreamLocked(ctx)
+	}
+	return res, err
 }
 
 func (c *WSClient) Close(ctx context.Context) error {
+	c.sharedMu.Lock()
+	c.sharedStream = nil
+	c.sharedMu.Unlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
@@ -451,7 +485,7 @@ func (s *wsStream) Execute(ctx context.Context, sqlStmt string, args ...any) (*S
 		Stmt:     &st,
 	})
 	if err != nil {
-		if strings.EqualFold(strings.TrimSpace(sqlStmt), "COMMIT") && !errors.Is(err, provider.ErrDefiniteDBReject) {
+		if isCommitStmt(sqlStmt) && !errors.Is(err, provider.ErrDefiniteDBReject) {
 			return nil, fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, err)
 		}
 		return nil, err
@@ -462,16 +496,28 @@ func (s *wsStream) Execute(ctx context.Context, sqlStmt string, args ...any) (*S
 	return resp.Result, nil
 }
 
+func (c *WSClient) checkBatchStepErrors(br *BatchResult) (*BatchResult, error) {
+	if br == nil {
+		return &BatchResult{}, nil
+	}
+	for i, stepErr := range br.StepErrors {
+		if stepErr != nil {
+			return br, c.redactErr(fmt.Errorf("%w: batch step %d: %s", provider.ErrDefiniteDBReject, i, stepErr.Error()))
+		}
+	}
+	return br, nil
+}
+
 func (c *WSClient) ExecuteRawBatch(ctx context.Context, b Batch) (*BatchResult, error) {
-	st, err := c.OpenStream(ctx)
+	c.sharedMu.Lock()
+	defer c.sharedMu.Unlock()
+	wst, err := c.getOrOpenSharedStreamLocked(ctx)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = st.Close(context.WithoutCancel(ctx)) }()
-	wst := st.(*wsStream)
 	wst.mu.Lock()
-	defer wst.mu.Unlock()
 	if wst.closed {
+		wst.mu.Unlock()
 		return nil, provider.ErrSessionClosed
 	}
 	resp, err := wst.client.roundTrip(ctx, wsRequest{
@@ -479,21 +525,15 @@ func (c *WSClient) ExecuteRawBatch(ctx context.Context, b Batch) (*BatchResult, 
 		StreamID: wst.streamID,
 		Batch:    &b,
 	})
+	wst.mu.Unlock()
 	if err != nil {
 		if !errors.Is(err, provider.ErrDefiniteDBReject) {
+			c.resetSharedStreamLocked(ctx)
 			return nil, fmt.Errorf("%w: %v", provider.ErrAmbiguousStep, err)
 		}
 		return nil, err
 	}
-	if resp.BatchResult == nil {
-		return &BatchResult{}, nil
-	}
-	for i, stepErr := range resp.BatchResult.StepErrors {
-		if stepErr != nil {
-			return resp.BatchResult, wst.client.redactErr(fmt.Errorf("%w: batch step %d: %s", provider.ErrDefiniteDBReject, i, stepErr.Error()))
-		}
-	}
-	return resp.BatchResult, nil
+	return c.checkBatchStepErrors(resp.BatchResult)
 }
 
 func (s *wsStream) ExecuteBatch(ctx context.Context, stmts []Stmt) (*BatchResult, error) {

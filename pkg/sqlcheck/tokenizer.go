@@ -36,27 +36,24 @@ type Token struct {
 // (also recognizes E'...', U&'...', $tag$...$tag$, and nested /* ... */ comments).
 // An empty dialect defaults to "sqlite" rules (strictest quoting union for expression checks).
 func Tokenize(dialect, src string) ([]Token, error) {
-	all, err := TokenizeAll(dialect, src)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Token, 0, len(all))
-	for _, tk := range all {
-		if tk.Kind == TokComment {
-			continue
-		}
-		out = append(out, tk)
-	}
-	return out, nil
+	return tokenizeInternal(dialect, src, false)
 }
 
 // TokenizeAll lexes SQL using the single canonical per-dialect tokenizer, retaining TokComment tokens.
 func TokenizeAll(dialect, src string) ([]Token, error) {
+	return tokenizeInternal(dialect, src, true)
+}
+
+func tokenizeInternal(dialect, src string, keepComments bool) ([]Token, error) {
 	d := strings.ToLower(strings.TrimSpace(dialect))
 	isPG := d == "postgres" || d == "postgresql" || d == "pg"
 	isSQLite := !isPG // "sqlite" or ""
 
-	var out []Token
+	initCap := len(src) / 8
+	if initCap < 8 {
+		initCap = 8
+	}
+	out := make([]Token, 0, initCap)
 	n := len(src)
 	i := 0
 	for i < n {
@@ -80,7 +77,9 @@ func TokenizeAll(dialect, src string) ([]Token, error) {
 			for i < n && src[i] != '\n' {
 				i++
 			}
-			out = append(out, Token{Kind: TokComment, Val: src[start:i], Raw: src[start:i], Start: start, End: i})
+			if keepComments {
+				out = append(out, Token{Kind: TokComment, Val: src[start:i], Raw: src[start:i], Start: start, End: i})
+			}
 			continue
 		}
 		// Block comment /* ... */ (nested in PostgreSQL)
@@ -104,7 +103,9 @@ func TokenizeAll(dialect, src string) ([]Token, error) {
 			if depth != 0 {
 				return nil, fmt.Errorf("unterminated block comment")
 			}
-			out = append(out, Token{Kind: TokComment, Val: src[start:i], Raw: src[start:i], Start: start, End: i})
+			if keepComments {
+				out = append(out, Token{Kind: TokComment, Val: src[start:i], Raw: src[start:i], Start: start, End: i})
+			}
 			continue
 		}
 		// PostgreSQL E'...' / e'...' escape string literal (also flagged in empty dialect so ValidateExpr catches it)
@@ -388,135 +389,9 @@ func isBlockEndSuffix(toks []Token, i int) bool {
 	return false
 }
 
-func CheckNoTxControl(dialect, stmt string) error {
-	toks, err := Tokenize(dialect, stmt)
-	if err != nil {
-		return fmt.Errorf("sqlcheck: cannot tokenize statement in atomic mode: %w", err)
-	}
-	atStmtStart := true
-	parenDepth := 0
-	inTriggerHeader := false
-	inFuncHeader := false
-	bodyDepth := 0
-	caseDepth := 0
-
-	for i := 0; i < len(toks); i++ {
-		tok := toks[i]
-		if tok.Kind == TokPunct {
-			switch tok.Val {
-			case "(":
-				parenDepth++
-				atStmtStart = false
-				continue
-			case ")":
-				if parenDepth > 0 {
-					parenDepth--
-				}
-				atStmtStart = false
-				continue
-			case ";":
-				if parenDepth == 0 && bodyDepth == 0 {
-					atStmtStart = true
-					inTriggerHeader = false
-					inFuncHeader = false
-				}
-				continue
-			default:
-				atStmtStart = false
-				continue
-			}
-		}
-
-		if tok.Kind != TokWord {
-			atStmtStart = false
-			continue
-		}
-
-		w := strings.ToUpper(tok.Val)
-
-		// Inside a trigger or SQL-standard function body: ignore statements until matching END.
-		if bodyDepth > 0 {
-			if w == "CASE" {
-				caseDepth++
-			} else if w == "BEGIN" {
-				// Nested BEGIN block inside body
-				bodyDepth++
-			} else if w == "END" {
-				if isBlockEndSuffix(toks, i) {
-					continue
-				}
-				if caseDepth > 0 {
-					caseDepth--
-				} else {
-					bodyDepth--
-					if bodyDepth == 0 {
-						inTriggerHeader = false
-						inFuncHeader = false
-					}
-				}
-			}
-			continue
-		}
-
-		// Top-level statement start check (outside parens and bodies)
-		if atStmtStart && parenDepth == 0 {
-			switch w {
-			case "BEGIN", "COMMIT", "END", "ROLLBACK", "ABORT", "SAVEPOINT", "RELEASE":
-				return fmt.Errorf("sqlcheck: transaction control statement %q is not allowed in atomic mode", w)
-			case "START":
-				if i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.ToUpper(toks[i+1].Val) == "TRANSACTION" {
-					return fmt.Errorf("sqlcheck: transaction control statement \"START TRANSACTION\" is not allowed in atomic mode")
-				}
-			case "PREPARE":
-				if i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.ToUpper(toks[i+1].Val) == "TRANSACTION" {
-					return fmt.Errorf("sqlcheck: transaction control statement \"PREPARE TRANSACTION\" is not allowed in atomic mode")
-				}
-			case "CREATE":
-				// Detect CREATE [TEMP|TEMPORARY|OR REPLACE] TRIGGER|FUNCTION|PROCEDURE
-				j := i + 1
-				for j < len(toks) && toks[j].Kind == TokWord {
-					nw := strings.ToUpper(toks[j].Val)
-					if nw == "TEMP" || nw == "TEMPORARY" || nw == "OR" || nw == "REPLACE" || nw == "CONSTRAINT" {
-						j++
-						continue
-					}
-					if nw == "TRIGGER" {
-						inTriggerHeader = true
-					} else if nw == "FUNCTION" || nw == "PROCEDURE" {
-						inFuncHeader = true
-					}
-					break
-				}
-			}
-			atStmtStart = false
-			continue
-		}
-
-		// Detect entry into trigger body (CREATE TRIGGER ... BEGIN ... END)
-		if inTriggerHeader && parenDepth == 0 && w == "BEGIN" {
-			bodyDepth = 1
-			caseDepth = 0
-			continue
-		}
-		// Detect entry into PG SQL-standard function body (CREATE FUNCTION ... BEGIN ATOMIC ... END)
-		if inFuncHeader && parenDepth == 0 && w == "BEGIN" && i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.ToUpper(toks[i+1].Val) == "ATOMIC" {
-			bodyDepth = 1
-			caseDepth = 0
-			i++ // consume ATOMIC
-			continue
-		}
-	}
-	return nil
-}
-
-// CheckSingleStatement rejects input containing more than one top-level SQL statement
-// (an unquoted semicolon outside parentheses and trigger/function bodies followed by
-// additional non-comment tokens) (Parte A4).
-func CheckSingleStatement(dialect, stmt string) error {
-	toks, err := Tokenize(dialect, stmt)
-	if err != nil {
-		return fmt.Errorf("sqlcheck: cannot tokenize statement: %w", err)
-	}
+// walkTopLevelTokens walks SQL tokens while tracking parentheses and trigger/function
+// BEGIN...END bodies without allocating per-token uppercase strings (PQ-CORE-04).
+func walkTopLevelTokens(toks []Token, onTopStmtStart func(i int) error, onAfterTopSemi func() error) error {
 	parenDepth := 0
 	inTriggerHeader := false
 	inFuncHeader := false
@@ -526,10 +401,12 @@ func CheckSingleStatement(dialect, stmt string) error {
 	seenTopSemi := false
 
 	for i := 0; i < len(toks); i++ {
-		tok := toks[i]
-		if seenTopSemi {
-			return fmt.Errorf("sqlcheck: multi-statement SQL is not allowed in a single step")
+		if seenTopSemi && onAfterTopSemi != nil {
+			if err := onAfterTopSemi(); err != nil {
+				return err
+			}
 		}
+		tok := toks[i]
 		if tok.Kind == TokPunct {
 			switch tok.Val {
 			case "(":
@@ -543,6 +420,9 @@ func CheckSingleStatement(dialect, stmt string) error {
 			case ";":
 				if parenDepth == 0 && bodyDepth == 0 {
 					seenTopSemi = true
+					atStmtStart = true
+					inTriggerHeader = false
+					inFuncHeader = false
 				}
 			default:
 				atStmtStart = false
@@ -553,13 +433,12 @@ func CheckSingleStatement(dialect, stmt string) error {
 			atStmtStart = false
 			continue
 		}
-		w := strings.ToUpper(tok.Val)
 		if bodyDepth > 0 {
-			if w == "CASE" {
+			if strings.EqualFold(tok.Val, "CASE") {
 				caseDepth++
-			} else if w == "BEGIN" {
+			} else if strings.EqualFold(tok.Val, "BEGIN") {
 				bodyDepth++
-			} else if w == "END" {
+			} else if strings.EqualFold(tok.Val, "END") {
 				if isBlockEndSuffix(toks, i) {
 					continue
 				}
@@ -575,33 +454,78 @@ func CheckSingleStatement(dialect, stmt string) error {
 			}
 			continue
 		}
-		if atStmtStart && parenDepth == 0 && w == "CREATE" {
-			j := i + 1
-			for j < len(toks) && toks[j].Kind == TokWord {
-				nw := strings.ToUpper(toks[j].Val)
-				if nw == "TEMP" || nw == "TEMPORARY" || nw == "OR" || nw == "REPLACE" || nw == "CONSTRAINT" {
-					j++
-					continue
+		if atStmtStart && parenDepth == 0 {
+			if onTopStmtStart != nil {
+				if err := onTopStmtStart(i); err != nil {
+					return err
 				}
-				if nw == "TRIGGER" {
-					inTriggerHeader = true
-				} else if nw == "FUNCTION" || nw == "PROCEDURE" {
-					inFuncHeader = true
-				}
-				break
 			}
+			if strings.EqualFold(tok.Val, "CREATE") {
+				j := i + 1
+				for j < len(toks) && toks[j].Kind == TokWord {
+					v := toks[j].Val
+					if strings.EqualFold(v, "TEMP") || strings.EqualFold(v, "TEMPORARY") || strings.EqualFold(v, "OR") || strings.EqualFold(v, "REPLACE") || strings.EqualFold(v, "CONSTRAINT") {
+						j++
+						continue
+					}
+					if strings.EqualFold(v, "TRIGGER") {
+						inTriggerHeader = true
+					} else if strings.EqualFold(v, "FUNCTION") || strings.EqualFold(v, "PROCEDURE") {
+						inFuncHeader = true
+					}
+					break
+				}
+			}
+			atStmtStart = false
+			continue
 		}
-		atStmtStart = false
-		if inTriggerHeader && parenDepth == 0 && w == "BEGIN" {
+		if inTriggerHeader && parenDepth == 0 && strings.EqualFold(tok.Val, "BEGIN") {
 			bodyDepth = 1
 			caseDepth = 0
-		} else if inFuncHeader && parenDepth == 0 && w == "BEGIN" && i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.ToUpper(toks[i+1].Val) == "ATOMIC" {
+		} else if inFuncHeader && parenDepth == 0 && strings.EqualFold(tok.Val, "BEGIN") && i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.EqualFold(toks[i+1].Val, "ATOMIC") {
 			bodyDepth = 1
 			caseDepth = 0
 			i++
 		}
 	}
 	return nil
+}
+
+func CheckNoTxControl(dialect, stmt string) error {
+	toks, err := Tokenize(dialect, stmt)
+	if err != nil {
+		return fmt.Errorf("sqlcheck: cannot tokenize statement in atomic mode: %w", err)
+	}
+	return walkTopLevelTokens(toks, func(i int) error {
+		v := toks[i].Val
+		switch {
+		case strings.EqualFold(v, "BEGIN"), strings.EqualFold(v, "COMMIT"), strings.EqualFold(v, "END"),
+			strings.EqualFold(v, "ROLLBACK"), strings.EqualFold(v, "ABORT"), strings.EqualFold(v, "SAVEPOINT"), strings.EqualFold(v, "RELEASE"):
+			return fmt.Errorf("sqlcheck: transaction control statement %q is not allowed in atomic mode", strings.ToUpper(v))
+		case strings.EqualFold(v, "START"):
+			if i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.EqualFold(toks[i+1].Val, "TRANSACTION") {
+				return fmt.Errorf("sqlcheck: transaction control statement \"START TRANSACTION\" is not allowed in atomic mode")
+			}
+		case strings.EqualFold(v, "PREPARE"):
+			if i+1 < len(toks) && toks[i+1].Kind == TokWord && strings.EqualFold(toks[i+1].Val, "TRANSACTION") {
+				return fmt.Errorf("sqlcheck: transaction control statement \"PREPARE TRANSACTION\" is not allowed in atomic mode")
+			}
+		}
+		return nil
+	}, nil)
+}
+
+// CheckSingleStatement rejects input containing more than one top-level SQL statement
+// (an unquoted semicolon outside parentheses and trigger/function bodies followed by
+// additional non-comment tokens) (Parte A4).
+func CheckSingleStatement(dialect, stmt string) error {
+	toks, err := Tokenize(dialect, stmt)
+	if err != nil {
+		return fmt.Errorf("sqlcheck: cannot tokenize statement: %w", err)
+	}
+	return walkTopLevelTokens(toks, nil, func() error {
+		return fmt.Errorf("sqlcheck: multi-statement SQL is not allowed in a single step")
+	})
 }
 
 // NonTxClassification describes whether a statement must run outside a transaction (Parte A4).

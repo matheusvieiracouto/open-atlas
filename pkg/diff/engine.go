@@ -53,19 +53,19 @@ func (e *DefaultEngine) Compare(
 		return nil, err
 	}
 
-	origFrom, err := cloneRealm(from)
+	origFrom := from
+	if origFrom == nil {
+		origFrom = &schema.Realm{}
+	}
+	origTo := to
+	if origTo == nil {
+		origTo = &schema.Realm{}
+	}
+	normFrom, err := normalizeRealm(origFrom, hooks)
 	if err != nil {
 		return nil, err
 	}
-	origTo, err := cloneRealm(to)
-	if err != nil {
-		return nil, err
-	}
-	normFrom, err := normalizeRealm(from, hooks)
-	if err != nil {
-		return nil, err
-	}
-	normTo, err := normalizeRealm(to, hooks)
+	normTo, err := normalizeRealm(origTo, hooks)
 	if err != nil {
 		return nil, err
 	}
@@ -99,7 +99,7 @@ func (e *DefaultEngine) Compare(
 				preAdds, _ := diffSchemaPreTableObjects(sname, nil, ts, nil, ots, ci)
 				changes = append(changes, preAdds...)
 			}
-			for _, tbl := range topoSortTables(ts.Tables, false) {
+			for _, tbl := range topoSortTables(ts.Tables, false, ci) {
 				payloadTbl := tbl
 				if ot := origTables[tbl.Name]; ot != nil {
 					payloadTbl = ot
@@ -112,7 +112,7 @@ func (e *DefaultEngine) Compare(
 				})
 			}
 			origViews := indexViewsCI(ots.Views, ci)
-			for _, v := range topoSortViews(ts.Views, false) {
+			for _, v := range topoSortViews(ts.Views, false, ci) {
 				payloadV := v
 				if ov := origViews[v.Name]; ov != nil {
 					payloadV = ov
@@ -136,7 +136,7 @@ func (e *DefaultEngine) Compare(
 			if caps.SupportsSchemas {
 				changes = append(changes, diffSchemaMaterializedViews(sname, fs, nil, ofs, nil, ci)...)
 			}
-			for _, v := range topoSortViews(fs.Views, true) {
+			for _, v := range topoSortViews(fs.Views, true, ci) {
 				changes = append(changes, plan.Change{
 					Kind:        plan.ChangeDropView,
 					Schema:      sname,
@@ -145,7 +145,7 @@ func (e *DefaultEngine) Compare(
 					Payload:     v,
 				})
 			}
-			for _, tbl := range topoSortTables(fs.Tables, true) {
+			for _, tbl := range topoSortTables(fs.Tables, true, ci) {
 				changes = append(changes, plan.Change{
 					Kind:        plan.ChangeDropTable,
 					Schema:      sname,
@@ -232,7 +232,7 @@ func (e *DefaultEngine) Compare(
 				addViewPayloads[tv.Name] = ptv
 			}
 		}
-		for _, fv := range topoSortViews(dropViewObjs, true) {
+		for _, fv := range topoSortViews(dropViewObjs, true, ci) {
 			changes = append(changes, plan.Change{
 				Kind:        plan.ChangeDropView,
 				Schema:      sname,
@@ -241,7 +241,7 @@ func (e *DefaultEngine) Compare(
 				Payload:     dropViewPayloads[fv.Name],
 			})
 		}
-		for _, tv := range topoSortViews(addViewObjs, false) {
+		for _, tv := range topoSortViews(addViewObjs, false, ci) {
 			postTableViewAdds = append(postTableViewAdds, plan.Change{
 				Kind:       plan.ChangeAddView,
 				Schema:     sname,
@@ -271,7 +271,7 @@ func (e *DefaultEngine) Compare(
 				droppedTblObjs = append(droppedTblObjs, ft)
 			}
 		}
-		for _, tt := range topoSortTables(addedTblObjs, false) {
+		for _, tt := range topoSortTables(addedTblObjs, false, ci) {
 			payloadTbl := tt
 			if ott := origToTables[tt.Name]; ott != nil {
 				payloadTbl = ott
@@ -283,7 +283,7 @@ func (e *DefaultEngine) Compare(
 				Payload:    payloadTbl,
 			})
 		}
-		for _, ft := range topoSortTables(droppedTblObjs, true) {
+		for _, ft := range topoSortTables(droppedTblObjs, true, ci) {
 			payloadTbl := ft
 			if oft := origFromTables[ft.Name]; oft != nil {
 				payloadTbl = oft
@@ -701,6 +701,10 @@ func normalizeRealm(r *schema.Realm, hooks provider.DiffHooks) (*schema.Realm, e
 	if err != nil {
 		return nil, err
 	}
+	return normalizeRealmInPlace(out, hooks)
+}
+
+func normalizeRealmInPlace(out *schema.Realm, hooks provider.DiffHooks) (*schema.Realm, error) {
 	stripPosTyped(out)
 	ci := isCaseInsensitive(hooks)
 	for _, sc := range out.Schemas {
@@ -989,60 +993,104 @@ func stripPosRecursive(v reflect.Value) {
 }
 
 func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) (*schema.Realm, error) {
-	sim, err := cloneRealm(normFrom)
-	if err != nil {
-		return nil, err
+	// normFrom is freshly owned by Compare and unused after verifyNormalizedDiff,
+	// so mutating it in place avoids an extra full-realm clone (PQ-CORE-01).
+	sim := normFrom
+	if sim == nil {
+		sim = &schema.Realm{}
+	}
+
+	schemaByKey := make(map[string]*schema.Schema, len(sim.Schemas)+4)
+	tablesBySchema := make(map[*schema.Schema]map[string]*schema.Table, len(sim.Schemas)+4)
+	for _, sc := range sim.Schemas {
+		schemaByKey[normID(sc.Name, ci)] = sc
+		tm := make(map[string]*schema.Table, len(sc.Tables))
+		for _, tbl := range sc.Tables {
+			tm[normID(tbl.Name, ci)] = tbl
+		}
+		tablesBySchema[sc] = tm
 	}
 
 	findSchema := func(name string) (*schema.Schema, int) {
-		for i, sc := range sim.Schemas {
-			if normID(sc.Name, ci) == normID(name, ci) {
+		sc, ok := schemaByKey[normID(name, ci)]
+		if !ok {
+			return nil, -1
+		}
+		for i, s2 := range sim.Schemas {
+			if s2 == sc {
 				return sc, i
 			}
 		}
 		return nil, -1
 	}
+	findSchemaPtr := func(name string) *schema.Schema {
+		return schemaByKey[normID(name, ci)]
+	}
 	ensureSchema := func(name string) *schema.Schema {
-		if sc, _ := findSchema(name); sc != nil {
+		k := normID(name, ci)
+		if sc, ok := schemaByKey[k]; ok {
 			return sc
 		}
 		sc := &schema.Schema{Name: name}
 		sim.Schemas = append(sim.Schemas, sc)
+		schemaByKey[k] = sc
+		tablesBySchema[sc] = make(map[string]*schema.Table)
 		return sc
 	}
 	findTable := func(sc *schema.Schema, name string) (*schema.Table, int) {
-		for i, tbl := range sc.Tables {
-			if normID(tbl.Name, ci) == normID(name, ci) {
+		tm := tablesBySchema[sc]
+		if tm == nil {
+			return nil, -1
+		}
+		tbl, ok := tm[normID(name, ci)]
+		if !ok {
+			return nil, -1
+		}
+		for i, t2 := range sc.Tables {
+			if t2 == tbl {
 				return tbl, i
 			}
 		}
 		return nil, -1
 	}
+	findTablePtr := func(sc *schema.Schema, name string) *schema.Table {
+		if tm := tablesBySchema[sc]; tm != nil {
+			return tm[normID(name, ci)]
+		}
+		return nil
+	}
+	_, _ = findSchemaPtr, findTablePtr
 
 	for _, ch := range changes {
 		switch ch.Kind {
 		case plan.ChangeAddSchema:
 			ensureSchema(ch.Schema)
 		case plan.ChangeDropSchema:
-			if _, idx := findSchema(ch.Schema); idx >= 0 {
+			if sc, idx := findSchema(ch.Schema); idx >= 0 {
 				sim.Schemas = append(sim.Schemas[:idx], sim.Schemas[idx+1:]...)
+				delete(schemaByKey, normID(ch.Schema, ci))
+				delete(tablesBySchema, sc)
 			}
 		case plan.ChangeAddTable:
 			sc := ensureSchema(ch.Schema)
 			if tbl, ok := ch.Payload.(*schema.Table); ok && tbl != nil {
 				sc.Tables = append(sc.Tables, tbl)
+				tablesBySchema[sc][normID(tbl.Name, ci)] = tbl
 			}
 		case plan.ChangeDropTable:
-			if sc, _ := findSchema(ch.Schema); sc != nil {
+			if sc := findSchemaPtr(ch.Schema); sc != nil {
 				if _, idx := findTable(sc, ch.ObjectName); idx >= 0 {
 					sc.Tables = append(sc.Tables[:idx], sc.Tables[idx+1:]...)
+					delete(tablesBySchema[sc], normID(ch.ObjectName, ci))
 				}
 			}
 		case plan.ChangeRebuildTable:
-			if sc, _ := findSchema(ch.Schema); sc != nil {
+			if sc := findSchemaPtr(ch.Schema); sc != nil {
 				if pair, ok := ch.Payload.([2]*schema.Table); ok && pair[1] != nil {
 					if _, idx := findTable(sc, ch.ObjectName); idx >= 0 {
 						sc.Tables[idx] = pair[1]
+						delete(tablesBySchema[sc], normID(ch.ObjectName, ci))
+						tablesBySchema[sc][normID(pair[1].Name, ci)] = pair[1]
 					}
 				}
 			}
@@ -1109,10 +1157,10 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 			}
 		case plan.ChangeDropIndex:
 			if sc, _ := findSchema(ch.Schema); sc != nil {
-				want := canonicalJSON(ch.Payload)
+				wantIx, isIx := ch.Payload.(*schema.Index)
 				if tbl, _ := findTable(sc, ch.ParentName); tbl != nil {
 					for i, ix := range tbl.Indexes {
-						if canonicalJSON(ix) == want {
+						if (isIx && equalIndexNoPos(ix, wantIx)) || (!isIx && canonicalJSON(ix) == canonicalJSON(ch.Payload)) {
 							tbl.Indexes = append(tbl.Indexes[:i], tbl.Indexes[i+1:]...)
 							break
 						}
@@ -1121,7 +1169,7 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 					for _, mv := range sc.MaterializedViews {
 						if normID(mv.Name, ci) == normID(ch.ParentName, ci) {
 							for i, ix := range mv.Indexes {
-								if canonicalJSON(ix) == want {
+								if (isIx && equalIndexNoPos(ix, wantIx)) || (!isIx && canonicalJSON(ix) == canonicalJSON(ch.Payload)) {
 									mv.Indexes = append(mv.Indexes[:i], mv.Indexes[i+1:]...)
 									break
 								}
@@ -1142,9 +1190,9 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 		case plan.ChangeDropFK:
 			if sc, _ := findSchema(ch.Schema); sc != nil {
 				if tbl, _ := findTable(sc, ch.ParentName); tbl != nil {
-					want := canonicalJSON(ch.Payload)
+					wantFK, isFK := ch.Payload.(*schema.ForeignKey)
 					for i, fk := range tbl.ForeignKeys {
-						if canonicalJSON(fk) == want {
+						if (isFK && equalForeignKeyNoPos(fk, wantFK)) || (!isFK && canonicalJSON(fk) == canonicalJSON(ch.Payload)) {
 							tbl.ForeignKeys = append(tbl.ForeignKeys[:i], tbl.ForeignKeys[i+1:]...)
 							break
 						}
@@ -1156,9 +1204,8 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 				if tbl, _ := findTable(sc, ch.ParentName); tbl != nil {
 					if pair, ok := ch.Payload.([2]*schema.Check); ok {
 						if pair[0] != nil {
-							want := canonicalJSON(pair[0])
 							for i, c := range tbl.Checks {
-								if canonicalJSON(c) == want {
+								if equalCheckNoPos(c, pair[0]) {
 									tbl.Checks = append(tbl.Checks[:i], tbl.Checks[i+1:]...)
 									break
 								}
@@ -1191,9 +1238,9 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 						}
 					}
 					if !removed {
-						want := canonicalJSON(ch.Payload)
+						wantTrg, isTrg := ch.Payload.(*schema.Trigger)
 						for i, trg := range tbl.Triggers {
-							if canonicalJSON(trg) == want {
+							if (isTrg && equalTriggerNoPos(trg, wantTrg)) || (!isTrg && canonicalJSON(trg) == canonicalJSON(ch.Payload)) {
 								tbl.Triggers = append(tbl.Triggers[:i], tbl.Triggers[i+1:]...)
 								break
 							}
@@ -1223,8 +1270,19 @@ func applyChangesToCopy(normFrom *schema.Realm, changes []plan.Change, ci bool) 
 }
 
 func canonicalJSON(v any) string {
-	b, _ := json.Marshal(v)
-	return string(b)
+	switch x := v.(type) {
+	case *schema.Index:
+		return canonicalIndex(x)
+	case *schema.ForeignKey:
+		return canonicalForeignKey(x)
+	case *schema.Check:
+		return canonicalCheck(x)
+	case *schema.Trigger:
+		return canonicalTrigger(x)
+	default:
+		b, _ := json.Marshal(v)
+		return string(b)
+	}
 }
 
 func columnModified(fc, tc *schema.Column, hooks provider.DiffHooks) (bool, string, error) {
@@ -1291,6 +1349,9 @@ func equalGenerated(a, b *schema.GeneratedSpec, hooks provider.DiffHooks) bool {
 		return false
 	}
 	ae, be := strings.TrimSpace(a.Expr), strings.TrimSpace(b.Expr)
+	if ae == be {
+		return true
+	}
 	if hooks != nil {
 		if na, err := hooks.NormalizeDefault(ae); err == nil {
 			ae = na
@@ -1303,7 +1364,76 @@ func equalGenerated(a, b *schema.GeneratedSpec, hooks provider.DiffHooks) bool {
 }
 
 func equalNoPos(a, b any) bool {
-	return equalNoPosReflect(reflect.ValueOf(a), reflect.ValueOf(b))
+	switch x := a.(type) {
+	case *schema.Realm:
+		y, ok := b.(*schema.Realm)
+		return ok && equalRealmNoPos(x, y)
+	case *schema.Schema:
+		y, ok := b.(*schema.Schema)
+		return ok && equalSchemaNoPos(x, y)
+	case *schema.Table:
+		y, ok := b.(*schema.Table)
+		return ok && equalTableNoPos(x, y)
+	case *schema.Column:
+		y, ok := b.(*schema.Column)
+		return ok && equalColumnNoPos(x, y)
+	case *schema.PrimaryKey:
+		y, ok := b.(*schema.PrimaryKey)
+		return ok && equalPrimaryKeyNoPos(x, y)
+	case *schema.Index:
+		y, ok := b.(*schema.Index)
+		return ok && equalIndexNoPos(x, y)
+	case *schema.ForeignKey:
+		y, ok := b.(*schema.ForeignKey)
+		return ok && equalForeignKeyNoPos(x, y)
+	case *schema.Check:
+		y, ok := b.(*schema.Check)
+		return ok && equalCheckNoPos(x, y)
+	case *schema.Trigger:
+		y, ok := b.(*schema.Trigger)
+		return ok && equalTriggerNoPos(x, y)
+	case *schema.View:
+		y, ok := b.(*schema.View)
+		return ok && equalViewNoPos(x, y)
+	case *schema.MaterializedView:
+		y, ok := b.(*schema.MaterializedView)
+		return ok && equalMaterializedViewNoPos(x, y)
+	case *schema.EnumType:
+		y, ok := b.(*schema.EnumType)
+		return ok && equalEnumNoPos(x, y)
+	case *schema.Function:
+		y, ok := b.(*schema.Function)
+		return ok && equalFunctionNoPos(x, y)
+	case *schema.Procedure:
+		y, ok := b.(*schema.Procedure)
+		return ok && equalProcedureNoPos(x, y)
+	case *schema.Sequence:
+		y, ok := b.(*schema.Sequence)
+		return ok && equalSequenceNoPos(x, y)
+	case *schema.DBExtension:
+		y, ok := b.(*schema.DBExtension)
+		return ok && equalDBExtensionNoPos(x, y)
+	case *schema.PartitionSpec:
+		y, ok := b.(*schema.PartitionSpec)
+		return ok && equalPartitionNoPos(x, y)
+	case *schema.RLSPolicy:
+		y, ok := b.(*schema.RLSPolicy)
+		return ok && equalRLSPolicyNoPos(x, y)
+	case *schema.Role:
+		y, ok := b.(*schema.Role)
+		return ok && equalRoleNoPos(x, y)
+	case *schema.IdentitySpec:
+		y, ok := b.(*schema.IdentitySpec)
+		return ok && equalIdentityNoPos(x, y)
+	case *schema.GeneratedSpec:
+		y, ok := b.(*schema.GeneratedSpec)
+		return ok && equalGeneratedNoPos(x, y)
+	case map[string]any:
+		y, ok := b.(map[string]any)
+		return ok && equalExtMap(x, y)
+	default:
+		return equalNoPosReflect(reflect.ValueOf(a), reflect.ValueOf(b))
+	}
 }
 
 func firstDiffPath(a, b reflect.Value, path string) string {
@@ -1854,26 +1984,26 @@ func isRebuildDestructive(ft, tt *schema.Table) bool {
 // topoSortTables orders tables by foreign key dependencies with deterministic
 // alphabetical tie-breaking. When reverse is false (ADD TABLE), parents precede
 // children; when reverse is true (DROP TABLE), children precede parents.
-func topoSortTables(tables []*schema.Table, reverse bool) []*schema.Table {
+func topoSortTables(tables []*schema.Table, reverse, ci bool) []*schema.Table {
 	if len(tables) <= 1 {
 		return sortedTables(tables)
 	}
 	base := sortedTables(tables)
 	byName := make(map[string]*schema.Table, len(base))
 	for _, t := range base {
-		byName[strings.ToLower(t.Name)] = t
+		byName[normID(t.Name, ci)] = t
 	}
 	inDeg := make(map[string]int, len(base))
 	adj := make(map[string][]string, len(base))
 	for _, t := range base {
-		k := strings.ToLower(t.Name)
+		k := normID(t.Name, ci)
 		inDeg[k] = 0
 	}
 	for _, t := range base {
-		child := strings.ToLower(t.Name)
+		child := normID(t.Name, ci)
 		seenDep := make(map[string]bool)
 		for _, fk := range t.ForeignKeys {
-			parent := strings.ToLower(fk.RefTable)
+			parent := normID(fk.RefTable, ci)
 			if parent == "" || parent == child || seenDep[parent] {
 				continue
 			}
@@ -1882,11 +2012,9 @@ func topoSortTables(tables []*schema.Table, reverse bool) []*schema.Table {
 			}
 			seenDep[parent] = true
 			if !reverse {
-				// parent -> child
 				adj[parent] = append(adj[parent], child)
 				inDeg[child]++
 			} else {
-				// child -> parent
 				adj[child] = append(adj[child], parent)
 				inDeg[parent]++
 			}
@@ -1894,7 +2022,7 @@ func topoSortTables(tables []*schema.Table, reverse bool) []*schema.Table {
 	}
 	ready := make(stringMinHeap, 0, len(base))
 	for _, t := range base {
-		k := strings.ToLower(t.Name)
+		k := normID(t.Name, ci)
 		if inDeg[k] == 0 {
 			ready = append(ready, k)
 		}
@@ -1916,10 +2044,9 @@ func topoSortTables(tables []*schema.Table, reverse bool) []*schema.Table {
 			}
 		}
 	}
-	// Append any remaining cyclic tables in deterministic alphabetical order.
 	if len(out) < len(base) {
 		for _, t := range base {
-			k := strings.ToLower(t.Name)
+			k := normID(t.Name, ci)
 			if !emitted[k] {
 				out = append(out, t)
 			}
@@ -1931,28 +2058,29 @@ func topoSortTables(tables []*schema.Table, reverse bool) []*schema.Table {
 // topoSortViews orders views by View.Deps with deterministic alphabetical tie-breaking.
 // When reverse is false (ADD VIEW), referenced views precede dependent views;
 // when reverse is true (DROP VIEW), dependent views precede referenced views.
-func topoSortViews(views []*schema.View, reverse bool) []*schema.View {
+func topoSortViews(views []*schema.View, reverse, ci bool) []*schema.View {
 	if len(views) <= 1 {
 		return sortedViews(views)
 	}
 	base := sortedViews(views)
 	byName := make(map[string]*schema.View, len(base))
 	for _, v := range base {
-		byName[strings.ToLower(v.Name)] = v
+		byName[normID(v.Name, ci)] = v
 	}
 	inDeg := make(map[string]int, len(base))
 	adj := make(map[string][]string, len(base))
 	for _, v := range base {
-		inDeg[strings.ToLower(v.Name)] = 0
+		inDeg[normID(v.Name, ci)] = 0
 	}
 	for _, v := range base {
-		child := strings.ToLower(v.Name)
+		child := normID(v.Name, ci)
 		seenDep := make(map[string]bool)
 		for _, dep := range v.Deps {
-			parent := strings.ToLower(dep)
+			parent := dep
 			if idx := strings.LastIndex(parent, "."); idx >= 0 {
 				parent = parent[idx+1:]
 			}
+			parent = normID(parent, ci)
 			if parent == "" || parent == child || seenDep[parent] {
 				continue
 			}
@@ -1971,7 +2099,7 @@ func topoSortViews(views []*schema.View, reverse bool) []*schema.View {
 	}
 	ready := make(stringMinHeap, 0, len(base))
 	for _, v := range base {
-		k := strings.ToLower(v.Name)
+		k := normID(v.Name, ci)
 		if inDeg[k] == 0 {
 			ready = append(ready, k)
 		}
@@ -1995,7 +2123,7 @@ func topoSortViews(views []*schema.View, reverse bool) []*schema.View {
 	}
 	if len(out) < len(base) {
 		for _, v := range base {
-			k := strings.ToLower(v.Name)
+			k := normID(v.Name, ci)
 			if !emitted[k] {
 				out = append(out, v)
 			}

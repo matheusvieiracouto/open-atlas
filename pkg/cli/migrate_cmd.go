@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -158,11 +157,11 @@ func runMigrateDiff(ctx context.Context, args []string, rawName string, stdout, 
 		return err
 	}
 
-	fromRealm, err = filterRealmStrict(fromRealm, schemas, excludes, includes)
+	fromRealm, err = filterRealmStrictForDialect(fromRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
-	toRealm, err = filterRealmStrict(toRealm, schemas, excludes, includes)
+	toRealm, err = filterRealmStrictForDialect(toRealm, dialect, schemas, excludes, includes)
 	if err != nil {
 		return err
 	}
@@ -251,12 +250,7 @@ func runMigrateDiff(ctx context.Context, args []string, rawName string, stdout, 
 				"sql":  string(sqlBytes),
 				"plan": pl,
 			}
-			b, err := json.MarshalIndent(payload, "", "  ")
-			if err != nil {
-				return err
-			}
-			_, err = fmt.Fprintln(stdout, string(b))
-			return err
+			return writeJSONOutput(stdout, payload)
 		}
 		fmt.Fprintf(stdout, "-- %s\n%s", filepath.Join(dir.Path, filename), string(sqlBytes))
 		return nil
@@ -287,12 +281,7 @@ func runMigrateDiff(ctx context.Context, args []string, rawName string, stdout, 
 			"dir":  dir.Path,
 			"sql":  string(sqlBytes),
 		}
-		b, err := json.MarshalIndent(payload, "", "  ")
-		if err != nil {
-			return err
-		}
-		_, err = fmt.Fprintln(stdout, string(b))
-		return err
+		return writeJSONOutput(stdout, payload)
 	}
 	fmt.Fprintf(stdout, "%s\n", filepath.Join(dir.Path, filename))
 	return nil

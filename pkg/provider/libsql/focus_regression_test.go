@@ -32,6 +32,18 @@ func TestLibSQL_QueryRow_ReturnsSQLErrNoRows(t *testing.T) {
 						Result: &StmtResult{Cols: []Col{}, Rows: [][]Value{}},
 					},
 				})
+			case "batch":
+				var stepRes []*StmtResult
+				if sr.Batch != nil {
+					stepRes = make([]*StmtResult, len(sr.Batch.Steps))
+					for i := range sr.Batch.Steps {
+						stepRes[i] = &StmtResult{}
+					}
+				}
+				results = append(results, StreamResult{
+					Type:     "ok",
+					Response: &StreamResponse{Type: "batch", Batch: &BatchResult{StepResults: stepRes}},
+				})
 			case "close":
 				baton = ""
 				results = append(results, StreamResult{Type: "ok", Response: &StreamResponse{Type: "close"}})
@@ -99,6 +111,19 @@ func TestLibSQL_BeginAtomic_AppliesForeignKeysOffOnSameStream(t *testing.T) {
 				results = append(results, StreamResult{
 					Type:     "ok",
 					Response: &StreamResponse{Type: "execute", Result: &StmtResult{}},
+				})
+			case "batch":
+				var stepRes []*StmtResult
+				if sr.Batch != nil {
+					stepRes = make([]*StmtResult, len(sr.Batch.Steps))
+					for i, step := range sr.Batch.Steps {
+						streamSeq[idx] = append(streamSeq[idx], step.Stmt.SQL)
+						stepRes[i] = &StmtResult{}
+					}
+				}
+				results = append(results, StreamResult{
+					Type:     "ok",
+					Response: &StreamResponse{Type: "batch", Batch: &BatchResult{StepResults: stepRes}},
 				})
 			case "close":
 				closed = true
