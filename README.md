@@ -83,7 +83,9 @@ Medidos com binário `CGO_ENABLED=0` contra servidores reais (mediana de 3 execu
 | **100 chamadas sequenciais (`status`/`inspect`)** | `sqld 0.24.32` | 50 WS + 50 HTTP | **3,73 ms** (WS) / **4,22 ms** (HTTP) | 100/100 OK, drift de latência zero |
 | **30 tabelas / 15 migrações + `CONCURRENTLY`** | `PostgreSQL 15.20` | `pgx/v5` | **49 ms** (`apply`) / **35 ms** (`inspect`) | Advisory lock serializado, 0 corrupção |
 | **Multi-schema (`public`, `billing`, `auth`, ENUMs, GIN, views)** | `PostgreSQL 15.20` | `schema apply` + round-trip SQL | **136,8 ms** | 12 ops aplicadas, 0 falsos positivos no diff |
-| **Diff em memória de 200 tabelas (microbenchmark Go)** | Local (`go test -bench`) | `pkg/diff` | **2,68 ms** (`NoChange`) / **1,34 ms** (`AddAll`) | 100% determinístico |
+| **Diff em memória de 200 tabelas (microbenchmark Go)** | Local (`go test -bench`) | `pkg/diff` | **947 KB / 8.002 allocs** (`NoChange`) | -55% alocações, early-exit + backing slices |
+| **Serialização HCL de 200 tabelas (`MarshalHCL`)** | Local (`go test -bench`) | `pkg/hclschema` | **~0,23 ms** / **262 KB / 1.007 allocs** | ~180× mais rápido e 148× menos memória (canônico `schema fmt`) |
+| **Validação SQL (`ValidateExpr` / `ClassifyNonTx`)** | Local (`go test -bench`) | `pkg/sqlcheck` | **~0,54 µs** / **~1,16 µs** | **0 B/op e 0 allocs/op** (stack token buffer) |
 
 ---
 
@@ -174,6 +176,7 @@ Toda a documentação está organizada em Markdown interno (pronta para leitura 
 - [Playbook de Produção, CI/CD e Recuperação](docs/guides/producao.md)
 - [Benchmarks e Validação em Servidores Reais](docs/guides/benchmarks.md)
 - [Instalação via `mise` e Build Local](docs/guides/instalacao-mise.md)
+- [Variáveis de Ambiente, Perfis `.env` e `mise.local.toml`](docs/guides/variaveis-ambiente-mise.md)
 - [Migrando do Atlas CE para o Stratum](docs/guides/vindo-do-atlas.md)
 - [Como Publicar esta Documentação no GitHub Pages](docs/guides/publicar-github-pages.md)
 

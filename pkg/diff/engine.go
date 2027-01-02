@@ -3,11 +3,13 @@
 package diff
 
 import (
+	"cmp"
 	"container/heap"
 	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -68,6 +70,16 @@ func (e *DefaultEngine) Compare(
 	normTo, err := normalizeRealm(origTo, hooks)
 	if err != nil {
 		return nil, err
+	}
+
+	// Fast-path: identical normalized realms emit zero changes (after checking unhandled objects).
+	if equalNoPos(normFrom, normTo) {
+		for _, sc := range normFrom.Schemas {
+			if err := checkUnhandledSchemaObjects(sc.Name, sc, caps); err != nil {
+				return nil, err
+			}
+		}
+		return nil, nil
 	}
 
 	ci := isCaseInsensitive(hooks)
@@ -302,6 +314,9 @@ func (e *DefaultEngine) Compare(
 			oft := origFromTables[tname]
 			ott := origToTables[tname]
 			if ft == nil || tt == nil {
+				continue
+			}
+			if equalNoPos(ft, tt) {
 				continue
 			}
 
@@ -697,15 +712,19 @@ func normID(name string, ci bool) string {
 }
 
 func normalizeRealm(r *schema.Realm, hooks provider.DiffHooks) (*schema.Realm, error) {
-	out, err := cloneRealm(r)
+	out, err := cloneRealmTypedNoPos(r)
 	if err != nil {
 		return nil, err
 	}
-	return normalizeRealmInPlace(out, hooks)
+	return normalizeRealmInPlaceNoPos(out, hooks)
 }
 
 func normalizeRealmInPlace(out *schema.Realm, hooks provider.DiffHooks) (*schema.Realm, error) {
 	stripPosTyped(out)
+	return normalizeRealmInPlaceNoPos(out, hooks)
+}
+
+func normalizeRealmInPlaceNoPos(out *schema.Realm, hooks provider.DiffHooks) (*schema.Realm, error) {
 	ci := isCaseInsensitive(hooks)
 	for _, sc := range out.Schemas {
 		for _, tbl := range sc.Tables {
@@ -813,13 +832,21 @@ func normalizeRealmInPlace(out *schema.Realm, hooks provider.DiffHooks) (*schema
 			}
 		}
 		out.Roles = filtered
-		sort.Slice(out.Roles, func(i, j int) bool { return out.Roles[i].Name < out.Roles[j].Name })
+		if len(out.Roles) > 1 {
+			slices.SortFunc(out.Roles, func(a, b *schema.Role) int { return cmp.Compare(a.Name, b.Name) })
+		}
 	}
-	sort.Slice(out.Schemas, func(i, j int) bool { return out.Schemas[i].Name < out.Schemas[j].Name })
+	if len(out.Schemas) > 1 {
+		slices.SortFunc(out.Schemas, func(a, b *schema.Schema) int { return cmp.Compare(a.Name, b.Name) })
+	}
 	sqlNorm, hasSQLNorm := hooks.(sqlNormalizerHooks)
 	for _, sc := range out.Schemas {
-		sort.Slice(sc.Tables, func(i, j int) bool { return sc.Tables[i].Name < sc.Tables[j].Name })
-		sort.Slice(sc.Views, func(i, j int) bool { return sc.Views[i].Name < sc.Views[j].Name })
+		if len(sc.Tables) > 1 {
+			slices.SortFunc(sc.Tables, func(a, b *schema.Table) int { return cmp.Compare(a.Name, b.Name) })
+		}
+		if len(sc.Views) > 1 {
+			slices.SortFunc(sc.Views, func(a, b *schema.View) int { return cmp.Compare(a.Name, b.Name) })
+		}
 		sortPGAdvancedSchema(sc)
 		for _, v := range sc.Views {
 			if hasSQLNorm && v.Definition != "" {
@@ -930,7 +957,9 @@ func normalizeRealmInPlace(out *schema.Realm, hooks provider.DiffHooks) (*schema
 			}
 			// Sort columns canonically by name so column ordering differences don't cause false mismatches
 			// while still detecting any column addition/removal/modification.
-			sort.Slice(tbl.Columns, func(i, j int) bool { return tbl.Columns[i].Name < tbl.Columns[j].Name })
+			if len(tbl.Columns) > 1 {
+				slices.SortFunc(tbl.Columns, func(a, b *schema.Column) int { return cmp.Compare(a.Name, b.Name) })
+			}
 			sortByCanonicalKey(tbl.Indexes, func(ix *schema.Index) string { return canonicalJSON(ix) })
 			sortByCanonicalKey(tbl.ForeignKeys, func(fk *schema.ForeignKey) string { return canonicalJSON(fk) })
 			for _, pol := range tbl.RLSPolicies {
@@ -953,7 +982,9 @@ func normalizeRealmInPlace(out *schema.Realm, hooks provider.DiffHooks) (*schema
 				pol.Using = strings.TrimSpace(pol.Using)
 				pol.WithCheck = strings.TrimSpace(pol.WithCheck)
 			}
-			sort.Slice(tbl.RLSPolicies, func(i, j int) bool { return tbl.RLSPolicies[i].Name < tbl.RLSPolicies[j].Name })
+			if len(tbl.RLSPolicies) > 1 {
+				slices.SortFunc(tbl.RLSPolicies, func(a, b *schema.RLSPolicy) int { return cmp.Compare(a.Name, b.Name) })
+			}
 			sortByCanonicalKey(tbl.Checks, func(c *schema.Check) string { return canonicalJSON(c) })
 			sortByCanonicalKey(tbl.Triggers, func(tr *schema.Trigger) string { return canonicalJSON(tr) })
 		}

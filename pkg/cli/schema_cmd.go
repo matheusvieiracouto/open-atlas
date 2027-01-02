@@ -7,10 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/template"
 
 	"stratum/pkg/config"
+	"stratum/pkg/envfile"
 	"stratum/pkg/devdb"
 	"stratum/pkg/diff"
 	"stratum/pkg/hclschema"
@@ -36,8 +38,21 @@ func parseVars(rawVars []string) (map[string]string, error) {
 
 func loadOptionalProjectEnv(args []string) (*config.Project, *config.Env, error) {
 	envName := flagValue(args, "--env", "")
-	cfgPath := flagValue(args, "--config", "-c")
-	if envName == "" && cfgPath == "" {
+	explicitCfg := resolveConfigPath(args)
+	envFromProfile := false
+	if envName == "" {
+		profiles := envfile.ResolveProfiles("", os.LookupEnv)
+		if len(profiles) > 0 {
+			if explicitCfg != "" {
+				envName = profiles[len(profiles)-1]
+				envFromProfile = true
+			} else if _, statErr := os.Stat("atlas.hcl"); statErr == nil {
+				envName = profiles[len(profiles)-1]
+				envFromProfile = true
+			}
+		}
+	}
+	if envName == "" && explicitCfg == "" {
 		return nil, nil, nil
 	}
 	vars, err := parseVars(flagValues(args, "--var", ""))
@@ -45,10 +60,15 @@ func loadOptionalProjectEnv(args []string) (*config.Project, *config.Env, error)
 		return nil, nil, err
 	}
 	proj, err := config.Load(config.LoadOptions{
-		ConfigPath: cfgPath,
+		ConfigPath: explicitCfg,
 		Vars:       vars,
 	})
 	if err != nil {
+		// If no explicit --config/STRATUM_CONFIG was provided and no atlas.hcl exists in cwd,
+		// allow pure .env.<profile> / mise workflow without requiring atlas.hcl.
+		if explicitCfg == "" && errors.Is(err, os.ErrNotExist) {
+			return nil, nil, nil
+		}
 		if errors.Is(err, config.ErrCloudUnsupported) {
 			return nil, nil, fmt.Errorf("%w: %v", provider.ErrOutOfScopeCloud, err)
 		}
@@ -59,6 +79,11 @@ func loadOptionalProjectEnv(args []string) (*config.Project, *config.Env, error)
 	}
 	envObj, err := proj.GetEnv(envName)
 	if err != nil {
+		// If atlas.hcl was discovered implicitly (no --config) or envName came from ambient
+		// MISE_ENV/STRATUM_ENV and lacks this profile block, fall back cleanly to .env.<profile>.
+		if explicitCfg == "" || envFromProfile {
+			return proj, nil, nil
+		}
 		return nil, nil, err
 	}
 	return proj, envObj, nil
@@ -202,7 +227,13 @@ func runSchemaInspect(ctx context.Context, args []string, stdout, stderr io.Writ
 		}
 	}
 	if u == "" {
-		return fmt.Errorf("flag --url (-u) ou env.url é obrigatória para schema inspect")
+		u = fallbackTargetURL()
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
+	if u == "" {
+		return fmt.Errorf("flag --url (-u), env.url ou STRATUM_URL/DATABASE_URL é obrigatória para schema inspect")
 	}
 	resolvedURLs, err := resolveEnvURIs([]string{u}, envObj)
 	if err != nil {
@@ -399,6 +430,19 @@ func runSchemaDiff(ctx context.Context, args []string, stdout, stderr io.Writer)
 		if len(excludes) == 0 {
 			excludes = envObj.Exclude
 		}
+	}
+	if len(fromURIs) == 0 {
+		if fu := fallbackTargetURL(); fu != "" {
+			fromURIs = []string{fu}
+		}
+	}
+	if len(toURIs) == 0 {
+		if fs := fallbackSchemaSrc(); fs != "" {
+			toURIs = []string{fs}
+		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
 	}
 	if len(fromURIs) == 0 || len(toURIs) == 0 {
 		return fmt.Errorf("flags --from e --to são obrigatórias para schema diff")

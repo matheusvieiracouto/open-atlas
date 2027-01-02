@@ -3,7 +3,6 @@
 package hclschema
 
 import (
-	"bytes"
 	"fmt"
 	"math/big"
 	"sort"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/hashicorp/hcl/v2"
 	"github.com/hashicorp/hcl/v2/hclsyntax"
-	"github.com/hashicorp/hcl/v2/hclwrite"
 	"github.com/zclconf/go-cty/cty"
 	"github.com/zclconf/go-cty/cty/function"
 
@@ -32,6 +30,171 @@ func MarshalSQLite(realm *schema.Realm) (string, error) {
 	return marshalDialect("sqlite", realm)
 }
 
+func writeHCLQuoted(b *strings.Builder, s string) {
+	b.WriteByte('"')
+	start := 0
+	n := len(s)
+	for i := 0; i < n; i++ {
+		c := s[i]
+		if c >= 0x20 && c != '"' && c != '\\' && c != '$' && c != '%' {
+			continue
+		}
+		if c == '$' && (i+1 >= n || s[i+1] != '{') {
+			continue
+		}
+		if c == '%' && (i+1 >= n || s[i+1] != '{') {
+			continue
+		}
+		if i > start {
+			b.WriteString(s[start:i])
+		}
+		switch c {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		case '$':
+			b.WriteString("$${")
+			i++
+		case '%':
+			b.WriteString("%%{")
+			i++
+		default:
+			const hex = "0123456789abcdef"
+			b.WriteString(`\u00`)
+			b.WriteByte(hex[c>>4])
+			b.WriteByte(hex[c&0x0f])
+		}
+		start = i + 1
+	}
+	if start < n {
+		b.WriteString(s[start:])
+	}
+	b.WriteByte('"')
+}
+
+const hclSpaces = "                "
+
+func writeHCLAttrKey(b *strings.Builder, indent, key string, width int) {
+	b.WriteString(indent)
+	b.WriteString(key)
+	if pad := width - len(key); pad > 0 {
+		b.WriteString(hclSpaces[:pad])
+	}
+	b.WriteString(" = ")
+}
+
+func writeHCLSchemaAttr(b *strings.Builder, indent, sname string, width int) {
+	writeHCLAttrKey(b, indent, "schema", width)
+	if isIdent(sname) {
+		b.WriteString("schema.")
+		b.WriteString(sname)
+	} else {
+		writeHCLQuoted(b, sname)
+	}
+	b.WriteByte('\n')
+}
+
+func writeHCLColumnRef(b *strings.Builder, col string) {
+	if isIdent(col) {
+		b.WriteString("column.")
+		b.WriteString(col)
+	} else {
+		writeHCLQuoted(b, col)
+	}
+}
+
+func writeHCLColumnRefList(b *strings.Builder, cols []string) {
+	b.WriteByte('[')
+	for i, c := range cols {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		writeHCLColumnRef(b, c)
+	}
+	b.WriteByte(']')
+}
+
+func writeHCLStringList(b *strings.Builder, vals []string) {
+	b.WriteByte('[')
+	for i, v := range vals {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		writeHCLQuoted(b, v)
+	}
+	b.WriteByte(']')
+}
+
+func writeHCLRefColumnList(b *strings.Builder, refTable string, refCols []string) {
+	b.WriteByte('[')
+	refTableIdent := isIdent(refTable)
+	for i, c := range refCols {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		if refTableIdent && isIdent(c) {
+			b.WriteString("table.")
+			b.WriteString(refTable)
+			b.WriteString(".column.")
+			b.WriteString(c)
+		} else {
+			writeHCLQuoted(b, refTable+"."+c)
+		}
+	}
+	b.WriteByte(']')
+}
+
+func writeHCLAction(b *strings.Builder, act string) {
+	u := strings.ToUpper(strings.TrimSpace(act))
+	for i := 0; i < len(u); i++ {
+		if u[i] == ' ' {
+			b.WriteByte('_')
+		} else {
+			b.WriteByte(u[i])
+		}
+	}
+}
+
+func writeHCLType(b *strings.Builder, t string, isPG bool) {
+	lt := strings.ToLower(strings.TrimSpace(t))
+	if isPG {
+		switch lt {
+		case "time", "timetz", "timestamp", "timestamptz", "bytea", "serial", "bigserial", "smallserial", "inet", "cidr", "macaddr", "xml", "citext", "money", "interval":
+			b.WriteString(lt)
+			return
+		}
+	}
+	switch lt {
+	case "integer", "int", "text", "real", "blob", "numeric", "boolean", "bool", "datetime", "date", "json", "jsonb", "uuid", "varchar", "bigint", "smallint", "tinyint", "mediumint", "int2", "int8", "uint64", "float", "double", "decimal", "character", "nchar", "nvarchar", "clob":
+		b.WriteString(lt)
+	case "double precision":
+		b.WriteString("double_precision")
+	case "unsigned big int":
+		b.WriteString("unsigned_big_int")
+	case "varying character":
+		b.WriteString("varying_character")
+	case "native character":
+		b.WriteString("native_character")
+	default:
+		b.WriteString("sql(")
+		writeHCLQuoted(b, t)
+		b.WriteByte(')')
+	}
+}
+
+func writeHCLDefault(b *strings.Builder, def string) {
+	b.WriteString("sql(")
+	writeHCLQuoted(b, def)
+	b.WriteByte(')')
+}
+
 func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 	if realm == nil {
 		return "", nil
@@ -41,20 +204,16 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 	if isPG {
 		defaultSchema = "public"
 	}
-	f := hclwrite.NewEmptyFile()
-	root := f.Body()
 
 	schemas := make([]*schema.Schema, len(realm.Schemas))
 	copy(schemas, realm.Schemas)
 	if len(schemas) == 0 {
 		schemas = []*schema.Schema{{Name: defaultSchema}}
-	} else {
+	} else if len(schemas) > 1 {
 		sKeys := make([]string, len(schemas))
+		sIdx := make([]int, len(schemas))
 		for i, sc := range schemas {
 			sKeys[i] = strings.ToLower(sc.Name)
-		}
-		sIdx := make([]int, len(schemas))
-		for i := range sIdx {
 			sIdx[i] = i
 		}
 		sort.Slice(sIdx, func(i, j int) bool {
@@ -71,20 +230,29 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 		schemas = sortedSchemas
 	}
 
+	est := 64
+	for _, sc := range schemas {
+		est += 32 + len(sc.Tables)*512 + len(sc.Views)*256 + len(sc.Enums)*128
+	}
+	var b strings.Builder
+	b.Grow(est)
+
 	for si, sc := range schemas {
 		if si > 0 {
-			root.AppendNewline()
+			b.WriteByte('\n')
 		}
 		sname := sc.Name
 		if sname == "" {
 			sname = defaultSchema
 		}
-		sBlock := root.AppendNewBlock("schema", []string{sname})
-		_ = sBlock
+		b.WriteString("schema ")
+		writeHCLQuoted(&b, sname)
+		b.WriteString(" {\n}\n")
 
-		tables := make([]*schema.Table, len(sc.Tables))
-		copy(tables, sc.Tables)
+		tables := sc.Tables
 		if len(tables) > 1 {
+			tables = make([]*schema.Table, len(sc.Tables))
+			copy(tables, sc.Tables)
 			tKeys := make([]string, len(tables))
 			tIdx := make([]int, len(tables))
 			for i, tbl := range tables {
@@ -104,66 +272,86 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 			}
 			tables = sortedTables
 		}
+
 		for _, tbl := range tables {
-			root.AppendNewline()
-			tBlock := root.AppendNewBlock("table", []string{tbl.Name})
-			tb := tBlock.Body()
-			if isIdent(sname) {
-				tb.SetAttributeTraversal("schema", hcl.Traversal{
-					hcl.TraverseRoot{Name: "schema"},
-					hcl.TraverseAttr{Name: sname},
-				})
-			} else {
-				tb.SetAttributeValue("schema", cty.StringVal(sname))
-			}
+			b.WriteString("\ntable ")
+			writeHCLQuoted(&b, tbl.Name)
+			b.WriteString(" {\n")
+			tblWidth := 6
 			if tbl.WithoutRowID {
-				tb.SetAttributeValue("without_rowid", cty.BoolVal(true))
+				tblWidth = 13
+			}
+			writeHCLSchemaAttr(&b, "  ", sname, tblWidth)
+			if tbl.WithoutRowID {
+				writeHCLAttrKey(&b, "  ", "without_rowid", tblWidth)
+				b.WriteString("true\n")
 			}
 			if tbl.Strict {
-				tb.SetAttributeValue("strict", cty.BoolVal(true))
+				writeHCLAttrKey(&b, "  ", "strict", tblWidth)
+				b.WriteString("true\n")
 			}
 
 			for _, col := range tbl.Columns {
-				cBlock := tb.AppendNewBlock("column", []string{col.Name})
-				cb := cBlock.Body()
-				cb.SetAttributeValue("null", cty.BoolVal(col.Null))
-				if col.Type == "" {
-					cb.SetAttributeRaw("type", hclwrite.Tokens{
-						{Type: hclsyntax.TokenIdent, Bytes: []byte("blob")},
-					})
-				} else {
-					cb.SetAttributeRaw("type", formatHCLTypeTokens(col.Type, isPG))
+				b.WriteString("  column ")
+				writeHCLQuoted(&b, col.Name)
+				b.WriteString(" {\n")
+				colWidth := 4
+				if col.Identity != nil {
+					colWidth = 14
+				} else if col.Default != "" || col.Collation != "" {
+					colWidth = 7
 				}
+				writeHCLAttrKey(&b, "    ", "null", colWidth)
+				if col.Null {
+					b.WriteString("true\n")
+				} else {
+					b.WriteString("false\n")
+				}
+				writeHCLAttrKey(&b, "    ", "type", colWidth)
+				if col.Type == "" {
+					b.WriteString("blob")
+				} else {
+					writeHCLType(&b, col.Type, isPG)
+				}
+				b.WriteByte('\n')
 				if col.Default != "" {
-					cb.SetAttributeRaw("default", formatHCLDefaultTokens(normalizeHCLDefault(col.Default, isPG)))
+					writeHCLAttrKey(&b, "    ", "default", colWidth)
+					writeHCLDefault(&b, normalizeHCLDefault(col.Default, isPG))
+					b.WriteByte('\n')
 				}
 				if col.Identity != nil {
-					cb.SetAttributeValue("auto_increment", cty.BoolVal(true))
+					writeHCLAttrKey(&b, "    ", "auto_increment", colWidth)
+					b.WriteString("true\n")
 				}
 				if col.Collation != "" {
-					cb.SetAttributeValue("collate", cty.StringVal(col.Collation))
+					writeHCLAttrKey(&b, "    ", "collate", colWidth)
+					writeHCLQuoted(&b, col.Collation)
+					b.WriteByte('\n')
 				}
 				if col.Generated != nil {
-					asBlock := cb.AppendNewBlock("as", nil)
-					asb := asBlock.Body()
-					asb.SetAttributeValue("expr", cty.StringVal(col.Generated.Expr))
+					b.WriteString("    as {\n      expr = ")
+					writeHCLQuoted(&b, col.Generated.Expr)
+					b.WriteString("\n      type = ")
 					gt := strings.ToUpper(strings.TrimSpace(col.Generated.Type))
 					if gt == "" {
 						gt = "VIRTUAL"
 					}
-					asb.SetAttributeRaw("type", hclwrite.Tokens{
-						{Type: hclsyntax.TokenIdent, Bytes: []byte(gt)},
-					})
+					b.WriteString(gt)
+					b.WriteString("\n    }\n")
 				}
+				b.WriteString("  }\n")
 			}
 
 			if tbl.PrimaryKey != nil && len(tbl.PrimaryKey.Columns) > 0 {
-				pkBlock := tb.AppendNewBlock("primary_key", nil)
-				pkb := pkBlock.Body()
+				b.WriteString("  primary_key {\n")
 				if tbl.PrimaryKey.Name != "" {
-					pkb.SetAttributeValue("name", cty.StringVal(tbl.PrimaryKey.Name))
+					writeHCLAttrKey(&b, "    ", "name", 7)
+					writeHCLQuoted(&b, tbl.PrimaryKey.Name)
+					b.WriteByte('\n')
 				}
-				pkb.SetAttributeRaw("columns", columnRefListTokens(tbl.PrimaryKey.Columns))
+				writeHCLAttrKey(&b, "    ", "columns", 7)
+				writeHCLColumnRefList(&b, tbl.PrimaryKey.Columns)
+				b.WriteString("\n  }\n")
 			}
 
 			autoIdxSeq := 0
@@ -172,20 +360,8 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 				isUniqueConstraint := !isPG && ix.Extensions != nil && ix.Extensions["sqlite.constraint"] == "unique"
 				if !isPG && ix.Unique && (ixName == "" || isUniqueConstraint) {
 					autoIdxSeq++
-					ixName = fmt.Sprintf("sqlite_autoindex_%s_%d", tbl.Name, autoIdxSeq)
+					ixName = "sqlite_autoindex_" + tbl.Name + "_" + strconv.Itoa(autoIdxSeq)
 				}
-				ixBlock := tb.AppendNewBlock("index", []string{ixName})
-				ixb := ixBlock.Body()
-				if ix.Unique {
-					ixb.SetAttributeValue("unique", cty.BoolVal(true))
-				}
-				if isPG && ix.Type != "" && !strings.EqualFold(ix.Type, "BTREE") {
-					ixb.SetAttributeRaw("type", hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(strings.ToUpper(ix.Type))}})
-				}
-				if ix.Where != "" {
-					ixb.SetAttributeValue("where", cty.StringVal(ix.Where))
-				}
-				// Check if all parts are simple ascending columns with no opclass/collation
 				simpleCols := true
 				for _, pt := range ix.Parts {
 					if pt.Expr != "" || pt.Desc || pt.OpClass != "" {
@@ -193,29 +369,80 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 						break
 					}
 				}
+				hasType := isPG && ix.Type != "" && !strings.EqualFold(ix.Type, "BTREE")
+				ixWidth := 0
 				if simpleCols && len(ix.Parts) > 0 {
-					cols := make([]string, len(ix.Parts))
-					for i, pt := range ix.Parts {
-						cols[i] = pt.Column
-					}
-					ixb.SetAttributeRaw("columns", columnRefListTokens(cols))
+					ixWidth = 7
 				} else {
-					for _, pt := range ix.Parts {
-						onBlock := ixb.AppendNewBlock("on", nil)
-						onb := onBlock.Body()
-						if pt.Expr != "" {
-							onb.SetAttributeValue("expr", cty.StringVal(pt.Expr))
-						} else {
-							onb.SetAttributeRaw("column", columnRefTokens(pt.Column))
-						}
-						if pt.Desc {
-							onb.SetAttributeValue("desc", cty.BoolVal(true))
-						}
-						if pt.OpClass != "" {
-							onb.SetAttributeValue("collate", cty.StringVal(strings.TrimPrefix(pt.OpClass, "COLLATE:")))
-						}
+					if ix.Unique && ixWidth < 6 {
+						ixWidth = 6
+					}
+					if ix.Where != "" && ixWidth < 5 {
+						ixWidth = 5
+					}
+					if hasType && ixWidth < 4 {
+						ixWidth = 4
 					}
 				}
+				b.WriteString("  index ")
+				writeHCLQuoted(&b, ixName)
+				b.WriteString(" {\n")
+				if ix.Unique {
+					writeHCLAttrKey(&b, "    ", "unique", ixWidth)
+					b.WriteString("true\n")
+				}
+				if hasType {
+					writeHCLAttrKey(&b, "    ", "type", ixWidth)
+					b.WriteString(strings.ToUpper(ix.Type))
+					b.WriteByte('\n')
+				}
+				if ix.Where != "" {
+					writeHCLAttrKey(&b, "    ", "where", ixWidth)
+					writeHCLQuoted(&b, ix.Where)
+					b.WriteByte('\n')
+				}
+				if simpleCols && len(ix.Parts) > 0 {
+					writeHCLAttrKey(&b, "    ", "columns", ixWidth)
+					b.WriteByte('[')
+					for i, pt := range ix.Parts {
+						if i > 0 {
+							b.WriteString(", ")
+						}
+						writeHCLColumnRef(&b, pt.Column)
+					}
+					b.WriteString("]\n")
+				} else {
+					for _, pt := range ix.Parts {
+						onWidth := 6
+						if pt.Expr != "" {
+							onWidth = 4
+						}
+						if pt.OpClass != "" {
+							onWidth = 7
+						}
+						b.WriteString("    on {\n")
+						if pt.Expr != "" {
+							writeHCLAttrKey(&b, "      ", "expr", onWidth)
+							writeHCLQuoted(&b, pt.Expr)
+							b.WriteByte('\n')
+						} else {
+							writeHCLAttrKey(&b, "      ", "column", onWidth)
+							writeHCLColumnRef(&b, pt.Column)
+							b.WriteByte('\n')
+						}
+						if pt.Desc {
+							writeHCLAttrKey(&b, "      ", "desc", onWidth)
+							b.WriteString("true\n")
+						}
+						if pt.OpClass != "" {
+							writeHCLAttrKey(&b, "      ", "collate", onWidth)
+							writeHCLQuoted(&b, strings.TrimPrefix(pt.OpClass, "COLLATE:"))
+							b.WriteByte('\n')
+						}
+						b.WriteString("    }\n")
+					}
+				}
+				b.WriteString("  }\n")
 			}
 
 			for fkIdx, fk := range tbl.ForeignKeys {
@@ -223,265 +450,140 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 				if fkLabel == "" {
 					fkLabel = strconv.Itoa(fkIdx)
 				}
-				fkBlock := tb.AppendNewBlock("foreign_key", []string{fkLabel})
-				fkb := fkBlock.Body()
-				fkb.SetAttributeRaw("columns", columnRefListTokens(fk.Columns))
+				b.WriteString("  foreign_key ")
+				writeHCLQuoted(&b, fkLabel)
+				b.WriteString(" {\n")
+				writeHCLAttrKey(&b, "    ", "columns", 11)
+				writeHCLColumnRefList(&b, fk.Columns)
+				b.WriteByte('\n')
 				if strings.Contains(fk.RefTable, ".") || len(fk.RefColumns) == 0 {
-					fkb.SetAttributeValue("ref_table", cty.StringVal(fk.RefTable))
-					fkb.SetAttributeRaw("ref_columns", stringListTokens(fk.RefColumns))
+					writeHCLAttrKey(&b, "    ", "ref_table", 11)
+					writeHCLQuoted(&b, fk.RefTable)
+					b.WriteByte('\n')
+					writeHCLAttrKey(&b, "    ", "ref_columns", 11)
+					writeHCLStringList(&b, fk.RefColumns)
+					b.WriteByte('\n')
 				} else {
-					fkb.SetAttributeRaw("ref_columns", refColumnListTokens(fk.RefTable, fk.RefColumns))
+					writeHCLAttrKey(&b, "    ", "ref_columns", 11)
+					writeHCLRefColumnList(&b, fk.RefTable, fk.RefColumns)
+					b.WriteByte('\n')
 				}
 				if fk.OnUpdate != "" {
-					fkb.SetAttributeRaw("on_update", actionTokens(fk.OnUpdate))
+					writeHCLAttrKey(&b, "    ", "on_update", 11)
+					writeHCLAction(&b, fk.OnUpdate)
+					b.WriteByte('\n')
 				}
 				if fk.OnDelete != "" {
-					fkb.SetAttributeRaw("on_delete", actionTokens(fk.OnDelete))
+					writeHCLAttrKey(&b, "    ", "on_delete", 11)
+					writeHCLAction(&b, fk.OnDelete)
+					b.WriteByte('\n')
 				}
 				if def := getHCLFKDeferrable(tbl, fk); def != "" {
-					fkb.SetAttributeValue("deferrable", cty.StringVal(def))
+					writeHCLAttrKey(&b, "    ", "deferrable", 11)
+					writeHCLQuoted(&b, def)
+					b.WriteByte('\n')
 				}
+				b.WriteString("  }\n")
 			}
 
 			for _, chk := range tbl.Checks {
-				var ckLabels []string
 				if chk.Name != "" {
-					ckLabels = []string{chk.Name}
+					b.WriteString("  check ")
+					writeHCLQuoted(&b, chk.Name)
+					b.WriteString(" {\n")
+				} else {
+					b.WriteString("  check {\n")
 				}
-				ckBlock := tb.AppendNewBlock("check", ckLabels)
-				ckb := ckBlock.Body()
-				ckb.SetAttributeValue("expr", cty.StringVal(chk.Expr))
+				b.WriteString("    expr = ")
+				writeHCLQuoted(&b, chk.Expr)
+				b.WriteString("\n  }\n")
 			}
+
+			b.WriteString("}\n")
 		}
 
 		for _, en := range sc.Enums {
-			root.AppendNewline()
-			eBlock := root.AppendNewBlock("enum", []string{en.Name})
-			eb := eBlock.Body()
-			if isIdent(sname) {
-				eb.SetAttributeTraversal("schema", hcl.Traversal{
-					hcl.TraverseRoot{Name: "schema"},
-					hcl.TraverseAttr{Name: sname},
-				})
-			} else {
-				eb.SetAttributeValue("schema", cty.StringVal(sname))
-			}
-			eb.SetAttributeRaw("values", stringListTokens(en.Values))
+			b.WriteString("\nenum ")
+			writeHCLQuoted(&b, en.Name)
+			b.WriteString(" {\n")
+			writeHCLSchemaAttr(&b, "  ", sname, 6)
+			writeHCLAttrKey(&b, "  ", "values", 6)
+			writeHCLStringList(&b, en.Values)
+			b.WriteString("\n}\n")
 		}
 
 		for _, v := range sc.Views {
-			root.AppendNewline()
-			vBlock := root.AppendNewBlock("view", []string{v.Name})
-			vb := vBlock.Body()
-			if isIdent(sname) {
-				vb.SetAttributeTraversal("schema", hcl.Traversal{
-					hcl.TraverseRoot{Name: "schema"},
-					hcl.TraverseAttr{Name: sname},
-				})
-			} else {
-				vb.SetAttributeValue("schema", cty.StringVal(sname))
+			cols := getHCLViewCols(v)
+			vWidth := 6
+			if len(cols) > 0 {
+				vWidth = 7
 			}
-			vb.SetAttributeValue("as", cty.StringVal(v.Definition))
-			if cols := getHCLViewCols(v); len(cols) > 0 {
-				vb.SetAttributeRaw("columns", stringListTokens(cols))
+			b.WriteString("\nview ")
+			writeHCLQuoted(&b, v.Name)
+			b.WriteString(" {\n")
+			writeHCLSchemaAttr(&b, "  ", sname, vWidth)
+			writeHCLAttrKey(&b, "  ", "as", vWidth)
+			writeHCLQuoted(&b, v.Definition)
+			b.WriteByte('\n')
+			if len(cols) > 0 {
+				writeHCLAttrKey(&b, "  ", "columns", vWidth)
+				writeHCLStringList(&b, cols)
+				b.WriteByte('\n')
 			}
+			b.WriteString("}\n")
 		}
 
 		for _, tbl := range tables {
 			for _, trg := range tbl.Triggers {
-				root.AppendNewline()
-				trBlock := root.AppendNewBlock("trigger", []string{trg.Name})
-				trb := trBlock.Body()
-				if isIdent(sname) {
-					trb.SetAttributeTraversal("schema", hcl.Traversal{
-						hcl.TraverseRoot{Name: "schema"},
-						hcl.TraverseAttr{Name: sname},
-					})
-				} else {
-					trb.SetAttributeValue("schema", cty.StringVal(sname))
-				}
+				b.WriteString("\ntrigger ")
+				writeHCLQuoted(&b, trg.Name)
+				b.WriteString(" {\n")
+				writeHCLSchemaAttr(&b, "  ", sname, 6)
+				writeHCLAttrKey(&b, "  ", "on", 6)
 				if isIdent(tbl.Name) {
-					trb.SetAttributeTraversal("on", hcl.Traversal{
-						hcl.TraverseRoot{Name: "table"},
-						hcl.TraverseAttr{Name: tbl.Name},
-					})
+					b.WriteString("table.")
+					b.WriteString(tbl.Name)
 				} else {
-					trb.SetAttributeValue("on", cty.StringVal(tbl.Name))
+					writeHCLQuoted(&b, tbl.Name)
 				}
+				b.WriteByte('\n')
 				if trg.Timing != "" {
-					trb.SetAttributeValue("timing", cty.StringVal(trg.Timing))
+					writeHCLAttrKey(&b, "  ", "timing", 6)
+					writeHCLQuoted(&b, trg.Timing)
+					b.WriteByte('\n')
 				}
 				if len(trg.Events) > 0 {
-					trb.SetAttributeRaw("events", stringListTokens(trg.Events))
+					writeHCLAttrKey(&b, "  ", "events", 6)
+					writeHCLStringList(&b, trg.Events)
+					b.WriteByte('\n')
 				}
-				trb.SetAttributeValue("as", cty.StringVal(trg.Definition))
+				writeHCLAttrKey(&b, "  ", "as", 6)
+				writeHCLQuoted(&b, trg.Definition)
+				b.WriteString("\n}\n")
 			}
 		}
 	}
 
-	return string(append(bytes.TrimSpace(f.Bytes()), '\n')), nil
+	return b.String(), nil
 }
 
 func isIdent(s string) bool {
 	if s == "" {
 		return false
 	}
-	for i, r := range s {
-		if i == 0 && !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '_') {
-			return false
-		}
-		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-') {
-			return false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if i == 0 {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_') {
+				return false
+			}
+		} else {
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+				return false
+			}
 		}
 	}
 	return true
-}
-
-var (
-	tokBytesOBrack = []byte("[")
-	tokBytesCBrack = []byte("]")
-	tokBytesComma  = []byte(",")
-	tokBytesDot    = []byte(".")
-	tokBytesColumn = []byte("column")
-	tokBytesTable  = []byte("table")
-)
-
-func columnRefTokens(col string) hclwrite.Tokens {
-	if isIdent(col) {
-		return hclwrite.Tokens{
-			{Type: hclsyntax.TokenIdent, Bytes: tokBytesColumn},
-			{Type: hclsyntax.TokenDot, Bytes: tokBytesDot},
-			{Type: hclsyntax.TokenIdent, Bytes: []byte(col)},
-		}
-	}
-	return hclwrite.TokensForValue(cty.StringVal(col))
-}
-
-func columnRefListTokens(cols []string) hclwrite.Tokens {
-	toks := make(hclwrite.Tokens, 1, len(cols)*4+2)
-	toks[0] = &hclwrite.Token{Type: hclsyntax.TokenOBrack, Bytes: tokBytesOBrack}
-	for i, c := range cols {
-		if i > 0 {
-			toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenComma, Bytes: tokBytesComma})
-		}
-		if isIdent(c) {
-			toks = append(toks,
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesColumn},
-				&hclwrite.Token{Type: hclsyntax.TokenDot, Bytes: tokBytesDot},
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: []byte(c)},
-			)
-		} else {
-			toks = append(toks, hclwrite.TokensForValue(cty.StringVal(c))...)
-		}
-	}
-	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCBrack, Bytes: tokBytesCBrack})
-	return toks
-}
-
-func stringListTokens(vals []string) hclwrite.Tokens {
-	toks := make(hclwrite.Tokens, 1, len(vals)*4+2)
-	toks[0] = &hclwrite.Token{Type: hclsyntax.TokenOBrack, Bytes: tokBytesOBrack}
-	for i, v := range vals {
-		if i > 0 {
-			toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenComma, Bytes: tokBytesComma})
-		}
-		toks = append(toks, hclwrite.TokensForValue(cty.StringVal(v))...)
-	}
-	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCBrack, Bytes: tokBytesCBrack})
-	return toks
-}
-
-func refColumnListTokens(refTable string, refCols []string) hclwrite.Tokens {
-	toks := make(hclwrite.Tokens, 1, len(refCols)*8+2)
-	toks[0] = &hclwrite.Token{Type: hclsyntax.TokenOBrack, Bytes: tokBytesOBrack}
-	refTableIdent := isIdent(refTable)
-	var refTableBytes []byte
-	if refTableIdent {
-		refTableBytes = []byte(refTable)
-	}
-	for i, c := range refCols {
-		if i > 0 {
-			toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenComma, Bytes: tokBytesComma})
-		}
-		if refTableIdent && isIdent(c) {
-			toks = append(toks,
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesTable},
-				&hclwrite.Token{Type: hclsyntax.TokenDot, Bytes: tokBytesDot},
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: refTableBytes},
-				&hclwrite.Token{Type: hclsyntax.TokenDot, Bytes: tokBytesDot},
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesColumn},
-				&hclwrite.Token{Type: hclsyntax.TokenDot, Bytes: tokBytesDot},
-				&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: []byte(c)},
-			)
-		} else {
-			toks = append(toks, hclwrite.TokensForValue(cty.StringVal(refTable+"."+c))...)
-		}
-	}
-	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCBrack, Bytes: tokBytesCBrack})
-	return toks
-}
-
-func actionTokens(act string) hclwrite.Tokens {
-	u := strings.ToUpper(strings.TrimSpace(act))
-	ident := strings.ReplaceAll(u, " ", "_")
-	return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(ident)}}
-}
-
-var (
-	tokBytesSQL             = []byte("sql")
-	tokBytesOParen          = []byte("(")
-	tokBytesCParen          = []byte(")")
-	tokBytesDoublePrecision = []byte("double_precision")
-	tokBytesUnsignedBigInt  = []byte("unsigned_big_int")
-	tokBytesVaryingChar     = []byte("varying_character")
-	tokBytesNativeChar      = []byte("native_character")
-)
-
-func formatHCLTypeTokens(t string, isPG bool) hclwrite.Tokens {
-	// Always use sql("...") when type has spaces or parentheses, or clean lowercase ident for standard dialect types.
-	lt := strings.ToLower(strings.TrimSpace(t))
-	if isPG {
-		switch lt {
-		case "time", "timetz", "timestamp", "timestamptz", "bytea", "serial", "bigserial", "smallserial", "inet", "cidr", "macaddr", "xml", "citext", "money", "interval":
-			return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(lt)}}
-		}
-	}
-	switch lt {
-	case "integer", "int", "text", "real", "blob", "numeric", "boolean", "bool", "datetime", "date", "json", "jsonb", "uuid", "varchar", "bigint", "smallint", "tinyint", "mediumint", "int2", "int8", "uint64", "float", "double", "decimal", "character", "nchar", "nvarchar", "clob":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: []byte(lt)}}
-	case "double precision":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesDoublePrecision}}
-	case "unsigned big int":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesUnsignedBigInt}}
-	case "varying character":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesVaryingChar}}
-	case "native character":
-		return hclwrite.Tokens{{Type: hclsyntax.TokenIdent, Bytes: tokBytesNativeChar}}
-	default:
-		valToks := hclwrite.TokensForValue(cty.StringVal(t))
-		toks := make(hclwrite.Tokens, 0, len(valToks)+3)
-		toks = append(toks,
-			&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesSQL},
-			&hclwrite.Token{Type: hclsyntax.TokenOParen, Bytes: tokBytesOParen},
-		)
-		toks = append(toks, valToks...)
-		toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: tokBytesCParen})
-		return toks
-	}
-}
-
-func formatHCLDefaultTokens(def string) hclwrite.Tokens {
-	// Always wrap SQLite defaults in sql("...") for 100% lossless round-trip
-	// (preserves '(1)' vs '1', 'CURRENT_TIMESTAMP', X'...', single-quoted strings, etc.).
-	valToks := hclwrite.TokensForValue(cty.StringVal(def))
-	toks := make(hclwrite.Tokens, 0, len(valToks)+3)
-	toks = append(toks,
-		&hclwrite.Token{Type: hclsyntax.TokenIdent, Bytes: tokBytesSQL},
-		&hclwrite.Token{Type: hclsyntax.TokenOParen, Bytes: tokBytesOParen},
-	)
-	toks = append(toks, valToks...)
-	toks = append(toks, &hclwrite.Token{Type: hclsyntax.TokenCParen, Bytes: tokBytesCParen})
-	return toks
 }
 
 // UnmarshalSQLite parses an Atlas-compatible SQLite HCL file into a schema.Realm.

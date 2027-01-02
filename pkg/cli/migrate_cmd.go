@@ -26,6 +26,11 @@ func resolveMigrationDirURI(args []string, envObj *config.Env) (string, bool, er
 		fromConfig = true
 	}
 	if dirURI == "" {
+		if fd := fallbackMigrationDir(); fd != "" {
+			dirURI = fd
+		}
+	}
+	if dirURI == "" {
 		dirURI = "file://" + migdir.DefaultDirName
 	}
 	if strings.HasPrefix(dirURI, "env://") {
@@ -84,7 +89,15 @@ func runMigrateDiff(ctx context.Context, args []string, rawName string, stdout, 
 		}
 	}
 	if len(toURIs) == 0 {
-		return fmt.Errorf("flag --to ou env.src é obrigatória para migrate diff")
+		if fs := fallbackSchemaSrc(); fs != "" {
+			toURIs = []string{fs}
+		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
+	if len(toURIs) == 0 {
+		return fmt.Errorf("flag --to, env.src ou STRATUM_SRC é obrigatória para migrate diff")
 	}
 	resolvedTo, err := resolveEnvURIs(toURIs, envObj)
 	if err != nil {
@@ -378,6 +391,9 @@ func runMigrateValidate(ctx context.Context, args []string, stdout, stderr io.Wr
 	devURL := flagValue(args, "--dev-url", "")
 	if devURL == "" && envObj != nil {
 		devURL = envObj.Dev
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
 	}
 	if devURL != "" && strings.HasPrefix(devURL, "env://") {
 		dr, dErr := resolveEnvURIs([]string{devURL}, envObj)

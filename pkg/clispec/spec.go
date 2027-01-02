@@ -79,7 +79,9 @@ func DefaultSpec() Spec {
 		DocsBaseline:  "github.com/ariga/atlas@95f59591",
 		GlobalFlags: []FlagSpec{
 			{Name: "--config", Short: "-c", Type: "string", Default: "file://atlas.hcl", Description: "select config (project) file using URL format", AtlasOrigin: "cmd/atlas/internal/cmdapi/cmdapi.go:96"},
-			{Name: "--env", Type: "string", Description: "set which env from the config file to use", AtlasOrigin: "cmd/atlas/internal/cmdapi/cmdapi.go:97"},
+			{Name: "--env", Type: "string", Description: "set which env profile (.env.<profile> and/or atlas.hcl env) to use", AtlasOrigin: "cmd/atlas/internal/cmdapi/cmdapi.go:97"},
+			{Name: "--env-file", Type: "strings", Repeatable: true, Description: "load environment variables from an explicit .env file (repeatable)", AtlasOrigin: "stratum-extension"},
+			{Name: "--no-dotenv", Type: "bool", Default: "false", Description: "disable automatic .env / .env.<profile> file loading", AtlasOrigin: "stratum-extension"},
 			{Name: "--var", Type: "strings", Repeatable: true, Description: "input variables (<name>=<value>)", AtlasOrigin: "cmd/atlas/internal/cmdapi/cmdapi.go:98"},
 			{Name: "--detailed-exit-codes", Type: "bool", Default: "false", Description: "enable granular exit codes (0=ok, 1=error, 2=lint, 3=drift, 4=safety block)", AtlasOrigin: "stratum-extension (ADR-006)"},
 			{Name: "--help", Short: "-h", Type: "bool", Default: "false", Description: "show help for command", AtlasOrigin: "cmd/atlas/internal/cmdapi/cmdapi.go:100"},

@@ -44,6 +44,9 @@ func runMigrateLint(ctx context.Context, args []string, stdout, stderr io.Writer
 	} else if proj != nil {
 		lintCfg = proj.DefaultLint
 	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
 
 	if devURL != "" && strings.HasPrefix(devURL, "env://") {
 		dr, dErr := resolveEnvURIs([]string{devURL}, envObj)

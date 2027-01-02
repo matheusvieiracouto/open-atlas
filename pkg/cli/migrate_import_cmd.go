@@ -43,7 +43,7 @@ func runMigrateImport(_ context.Context, args []string, stdout, _ io.Writer) err
 	}
 
 	fromURL := flagValue(args, "--from", "-f")
-	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "")
+	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "") || fallbackMigrationDir() != ""
 	dirFormat := strings.ToLower(strings.TrimSpace(flagValue(args, "--dir-format", "")))
 	format := strings.TrimSpace(flagValue(args, "--format", ""))
 	if format != "" && !strings.EqualFold(format, "text") && !strings.EqualFold(format, "json") {

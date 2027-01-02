@@ -35,11 +35,18 @@ Mediana de 3 execuções em banco limpo por rodada (50 tabelas inter-relacionada
 | **30 tabelas / 15 migrações + `CREATE INDEX CONCURRENTLY`** | **49 ms** (`apply`) / **35 ms** (`inspect`) | Saída JSON `32.098` bytes |
 | **4 processos `migrate apply` concorrentes (`pg_sleep(0.3)`)** | **410 ms** (wall time) | Advisory lock exclusivo em `pg_locks`, 0 duplicações, 0 locks residuais |
 
-## 4. Microbenchmark do Motor de Diff (`go test -bench`)
+## 4. Microbenchmarks dos Motores Internos (`go test -bench -benchmem`)
 
 ```sh
-go test -bench=BenchmarkDiff_200Tables -benchmem ./pkg/diff
+go test -run=^$ -bench=. -benchmem ./pkg/diff ./pkg/hclschema ./pkg/provider/postgres ./pkg/sqlcheck
 ```
 
-- `BenchmarkDiff_200Tables_NoChange`: **~2,68 ms/op**
-- `BenchmarkDiff_200Tables_AddAll`: **~1,34 ms/op**
+| Benchmark | Memória (`B/op`) | Alocações (`allocs/op`) | Destaque da Otimização |
+|---|---:|---:|---|
+| **`BenchmarkMarshalHCL_200Tables`** | **262 KB** | **1.007** | Writer direto com `strings.Builder` (~148× menos memória / ~217× menos allocs vs `hclwrite`) |
+| **`BenchmarkDiff_200Tables_NoChange`** | **947 KB** | **8.002** | Early-exit em `equalNoPos`, backing slices no clone sem `SourcePos` e `slices.SortFunc` (-55% allocs) |
+| **`BenchmarkDiff_200Tables_AddAll`** | **1,12 MB** | **8.684** | Backing slices contíguos no clone e `slices.SortFunc` (-32% allocs) |
+| **`BenchmarkValidateExpr_Check`** | **0 B** | **0** | Buffer de tokens em stack + lookup ASCII zero-alloc (~0,54 µs/op) |
+| **`BenchmarkClassifyNonTxStatement`** | **0 B** | **0** | Buffer de tokens em stack + `strings.EqualFold` (~1,16 µs/op) |
+| **`BenchmarkValidateDefault_Expr`** | **497 B** | **14** | Fast-path por primeiro byte e stack uppercase (-90% memória / -66% allocs) |
+| **`BenchmarkNormalizeType` (PG)** | **112 B** | **5** | Buffer em stack + fast-path de aliases sem regex (-58% memória / -62% allocs) |

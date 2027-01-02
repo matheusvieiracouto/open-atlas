@@ -7,6 +7,16 @@ poc/atlas_sum/bin/
 __pycache__/
 *.pyc
 .DS_Store
+
 # Local per-project state and approvals (never tracked by Git — REQ-PLN-006)
 .stratum/
 .stratum/approvals.json
+
+# Local environment secrets and mise overrides (never commit!)
+.env
+.env.*
+!.env.example
+mise.local.toml
+mise.*.local.toml
+.mise.local.toml
+.mise.*.local.toml

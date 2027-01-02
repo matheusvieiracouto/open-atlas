@@ -77,6 +77,14 @@ func inferMigDirDialect(args []string, envObj *config.Env) (string, error) {
 		}
 	}
 	if len(candidates) == 0 {
+		if fu := fallbackTargetURL(); fu != "" {
+			candidates = append(candidates, fu)
+		}
+		if fd := fallbackDevURL(); fd != "" {
+			candidates = append(candidates, fd)
+		}
+	}
+	if len(candidates) == 0 {
 		return "sqlite", nil
 	}
 	resolved, err := resolveEnvURIs(candidates, envObj)
@@ -120,6 +128,9 @@ func runMigrateDown(ctx context.Context, args []string, rawCount string, stdout,
 		if lockTimeoutStr == "" {
 			lockTimeoutStr = envObj.Migration.LockTimeout
 		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
 	}
 	if devURL != "" && strings.HasPrefix(devURL, "env://") {
 		dr, dErr := resolveEnvURIs([]string{devURL}, envObj)
@@ -483,6 +494,9 @@ func runMigrateCheckpoint(ctx context.Context, args []string, stdout, stderr io.
 	format := strings.TrimSpace(flagValue(args, "--format", ""))
 	if envObj != nil && devURL == "" {
 		devURL = strings.TrimSpace(envObj.Dev)
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
 	}
 	if devURL != "" && strings.HasPrefix(devURL, "env://") {
 		dr, dErr := resolveEnvURIs([]string{devURL}, envObj)
@@ -896,6 +910,9 @@ func runMigrateRm(ctx context.Context, args []string, versions []string, stdout,
 	rawURL := strings.TrimSpace(flagValue(args, "--url", "-u"))
 	if rawURL == "" && envObj != nil {
 		rawURL = strings.TrimSpace(envObj.URL)
+	}
+	if rawURL == "" {
+		rawURL = fallbackTargetURL()
 	}
 	if rawURL != "" && strings.HasPrefix(rawURL, "env://") {
 		res, err := resolveEnvURIs([]string{rawURL}, envObj)

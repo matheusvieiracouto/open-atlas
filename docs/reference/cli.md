@@ -419,7 +419,9 @@ stratum version
 | Flag | Curta | Tipo | Padrão | Descrição | Origem Atlas CE |
 | --- | --- | --- | --- | --- | --- |
 | `--config` | `-c` | `string` | `file://atlas.hcl` | select config (project) file using URL format | `cmd/atlas/internal/cmdapi/cmdapi.go:96` |
-| `--env` | `` | `string` | `` | set which env from the config file to use | `cmd/atlas/internal/cmdapi/cmdapi.go:97` |
+| `--env` | `` | `string` | `` | set which env profile (.env.<profile> and/or atlas.hcl env) to use | `cmd/atlas/internal/cmdapi/cmdapi.go:97` |
+| `--env-file` | `` | `strings` | `` | load environment variables from an explicit .env file (repeatable) | `stratum-extension` |
+| `--no-dotenv` | `` | `bool` | `false` | disable automatic .env / .env.<profile> file loading | `stratum-extension` |
 | `--var` | `` | `strings` | `` | input variables (<name>=<value>) | `cmd/atlas/internal/cmdapi/cmdapi.go:98` |
 | `--detailed-exit-codes` | `` | `bool` | `false` | enable granular exit codes (0=ok, 1=error, 2=lint, 3=drift, 4=safety block) | `stratum-extension (ADR-006)` |
 | `--help` | `-h` | `bool` | `false` | show help for command | `cmd/atlas/internal/cmdapi/cmdapi.go:100` |

@@ -171,8 +171,21 @@ func runErr(args []string, stdout, stderr io.Writer, redactor *secret.Redactor) 
 		}
 	}
 
-	// Optional --config full validation MUST run even when no positional command is given.
-	if cfgPath := flagValue(args, "--config", "-c"); cfgPath != "" {
+	// 4c. Skip .env auto-loading for pure informational commands (help, version) so a broken .env in cwd never blocks them.
+	isInfoCmd := len(cmds) > 0 && (cmds[0] == "help" || cmds[0] == "version")
+	if !isInfoCmd {
+		_, restoreEnv, err := loadCLIEnvFiles(args, redactor)
+		if err != nil {
+			return err
+		}
+		defer restoreEnv()
+		if err := checkEnvAtlasCloudScheme(); err != nil {
+			return err
+		}
+	}
+
+	// Optional --config (or STRATUM_CONFIG) full validation MUST run even when no positional command is given.
+	if cfgPath := resolveConfigPath(args); cfgPath != "" {
 		vars, err := parseVars(flagValues(args, "--var", ""))
 		if err != nil {
 			return err
@@ -534,6 +547,9 @@ func runErr(args []string, stdout, stderr io.Writer, redactor *secret.Redactor) 
 
 func validateCommandFlags(cmdPath string, seen map[string]bool, allowed map[string]bool) error {
 	for f := range seen {
+		if (f == "--env-file" || f == "--no-dotenv") && cmdPath != "version" && cmdPath != "help" {
+			continue
+		}
 		if !allowed[f] {
 			return fmt.Errorf("flag %q não é válida para o comando %q", f, cmdPath)
 		}
@@ -560,7 +576,7 @@ func hasFlag(args []string, name string) bool {
 func isKnownFlag(f string) bool {
 	switch f {
 	case "--help", "-h", "--version", "-v", "--detailed-exit-codes",
-		"--url", "-u", "--config", "-c", "--env", "--var", "--dev-url",
+		"--url", "-u", "--config", "-c", "--env", "--env-file", "--no-dotenv", "--var", "--dev-url",
 		"--format", "--to", "--from", "-f",
 		"--dir", "--dry-run", "--qualifier",
 		"--schema", "-s", "--exclude", "--include",
@@ -575,7 +591,7 @@ func isKnownFlag(f string) bool {
 
 func isRepeatableFlag(canon string) bool {
 	switch canon {
-	case "--var", "--schema", "--exclude", "--include", "--from", "--to":
+	case "--var", "--env-file", "--schema", "--exclude", "--include", "--from", "--to":
 		return true
 	}
 	return false
@@ -583,7 +599,7 @@ func isRepeatableFlag(canon string) bool {
 
 func flagTakesValue(f string) bool {
 	switch f {
-	case "--url", "-u", "--config", "-c", "--env", "--var", "--dev-url",
+	case "--url", "-u", "--config", "-c", "--env", "--env-file", "--var", "--dev-url",
 		"--format", "--expect-plan-hash", "--to", "--from", "-f", "--latest", "--git-dir", "--git-base", "--run",
 		"--dir", "--qualifier",
 		"--baseline", "--tx-mode", "--exec-order", "--revisions-schema", "--lock-timeout", "--to-version", "--tag", "--plan", "--out", "--dir-format", "--wrangler-dir",

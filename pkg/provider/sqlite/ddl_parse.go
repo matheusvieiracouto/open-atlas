@@ -23,10 +23,17 @@ var colConstraintKeywords = map[string]bool{
 }
 
 func tokUpper(t sqlcheck.Token) string {
-	if t.Kind == sqlcheck.TokWord {
-		return strings.ToUpper(t.Val)
+	if t.Kind != sqlcheck.TokWord {
+		return ""
 	}
-	return ""
+	s := t.Val
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || c >= 0x80 {
+			return strings.ToUpper(s)
+		}
+	}
+	return s
 }
 
 func isIdentOrWord(t sqlcheck.Token) bool {

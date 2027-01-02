@@ -125,23 +125,39 @@ func cloneAnyMap(m map[string]any) (map[string]any, error) {
 	return out, nil
 }
 
+func cloneIndexInto(dst *schema.Index, ix *schema.Index, stripPos bool) error {
+	*dst = *ix
+	if len(ix.Parts) > 0 {
+		dst.Parts = make([]schema.IndexPart, len(ix.Parts))
+		copy(dst.Parts, ix.Parts)
+	} else if ix.Parts != nil {
+		dst.Parts = []schema.IndexPart{}
+	}
+	dst.Include = cloneStrings(ix.Include)
+	if stripPos {
+		dst.Pos = nil
+	} else {
+		dst.Pos = cloneSourcePos(ix.Pos)
+	}
+	if len(ix.Extensions) > 0 {
+		ext, err := cloneAnyMap(ix.Extensions)
+		if err != nil {
+			return err
+		}
+		dst.Extensions = ext
+	} else if ix.Extensions != nil {
+		dst.Extensions = nil
+	}
+	return nil
+}
+
 func cloneIndex(ix *schema.Index) (*schema.Index, error) {
 	if ix == nil {
 		return nil, nil
 	}
-	cp := *ix
-	if ix.Parts != nil {
-		cp.Parts = make([]schema.IndexPart, len(ix.Parts))
-		copy(cp.Parts, ix.Parts)
-	}
-	cp.Include = cloneStrings(ix.Include)
-	cp.Pos = cloneSourcePos(ix.Pos)
-	if ix.Extensions != nil {
-		ext, err := cloneAnyMap(ix.Extensions)
-		if err != nil {
-			return nil, err
-		}
-		cp.Extensions = ext
+	var cp schema.Index
+	if err := cloneIndexInto(&cp, ix, false); err != nil {
+		return nil, err
 	}
 	return &cp, nil
 }
@@ -169,6 +185,16 @@ func cloneCustomObjects(objs []schema.CustomObject) ([]schema.CustomObject, erro
 // cloneRealmTyped performs a direct, allocation-minimal structural deep copy of schema.Realm
 // without JSON marshal/unmarshal overhead.
 func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
+	return cloneRealmTypedOpt(r, false)
+}
+
+// cloneRealmTypedNoPos clones schema.Realm while clearing all SourcePos fields inline,
+// avoiding SourcePos allocations and a separate stripPosTyped pass during normalization.
+func cloneRealmTypedNoPos(r *schema.Realm) (*schema.Realm, error) {
+	return cloneRealmTypedOpt(r, true)
+}
+
+func cloneRealmTypedOpt(r *schema.Realm, stripPos bool) (*schema.Realm, error) {
 	if r == nil {
 		return &schema.Realm{}, nil
 	}
@@ -185,6 +211,11 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 		if err != nil {
 			return nil, err
 		}
+		if stripPos {
+			for i := range co {
+				co[i].Pos = nil
+			}
+		}
 		out.CustomObjects = co
 	}
 	if len(r.UnsupportedObjects) > 0 {
@@ -193,23 +224,30 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 	}
 	if len(r.Roles) > 0 {
 		out.Roles = make([]*schema.Role, len(r.Roles))
+		roleBacking := make([]schema.Role, len(r.Roles))
 		for i, role := range r.Roles {
 			if role != nil {
-				cp := *role
-				cp.Pos = cloneSourcePos(role.Pos)
-				out.Roles[i] = &cp
+				roleBacking[i] = *role
+				if stripPos {
+					roleBacking[i].Pos = nil
+				} else {
+					roleBacking[i].Pos = cloneSourcePos(role.Pos)
+				}
+				out.Roles[i] = &roleBacking[i]
 			}
 		}
 	}
 	if len(r.Schemas) > 0 {
 		out.Schemas = make([]*schema.Schema, len(r.Schemas))
+		schemaBacking := make([]schema.Schema, len(r.Schemas))
 		for si, sc := range r.Schemas {
 			if sc == nil {
 				continue
 			}
-			nsc := &schema.Schema{
-				Name: sc.Name,
-				Pos:  cloneSourcePos(sc.Pos),
+			nsc := &schemaBacking[si]
+			nsc.Name = sc.Name
+			if !stripPos {
+				nsc.Pos = cloneSourcePos(sc.Pos)
 			}
 			if len(sc.Extensions) > 0 {
 				ext, err := cloneAnyMap(sc.Extensions)
@@ -223,6 +261,11 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 				if err != nil {
 					return nil, err
 				}
+				if stripPos {
+					for i := range co {
+						co[i].Pos = nil
+					}
+				}
 				nsc.CustomObjects = co
 			}
 			if len(sc.UnsupportedObjects) > 0 {
@@ -231,18 +274,26 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 			}
 			if len(sc.Tables) > 0 {
 				nsc.Tables = make([]*schema.Table, len(sc.Tables))
+				tblBacking := make([]schema.Table, len(sc.Tables))
 				for ti, tbl := range sc.Tables {
 					if tbl == nil {
 						continue
 					}
-					nt := *tbl
-					nt.Pos = cloneSourcePos(tbl.Pos)
-					if tbl.Extensions != nil {
+					nt := &tblBacking[ti]
+					*nt = *tbl
+					if stripPos {
+						nt.Pos = nil
+					} else {
+						nt.Pos = cloneSourcePos(tbl.Pos)
+					}
+					if len(tbl.Extensions) > 0 {
 						ext, err := cloneAnyMap(tbl.Extensions)
 						if err != nil {
 							return nil, err
 						}
 						nt.Extensions = ext
+					} else if tbl.Extensions != nil {
+						nt.Extensions = nil
 					}
 					if tbl.PrimaryKey != nil {
 						pk := *tbl.PrimaryKey
@@ -256,12 +307,18 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 					}
 					if len(tbl.Columns) > 0 {
 						nt.Columns = make([]*schema.Column, len(tbl.Columns))
+						colBacking := make([]schema.Column, len(tbl.Columns))
 						for ci, col := range tbl.Columns {
 							if col == nil {
 								continue
 							}
-							nc := *col
-							nc.Pos = cloneSourcePos(col.Pos)
+							nc := &colBacking[ci]
+							*nc = *col
+							if stripPos {
+								nc.Pos = nil
+							} else {
+								nc.Pos = cloneSourcePos(col.Pos)
+							}
 							if col.Identity != nil {
 								id := *col.Identity
 								nc.Identity = &id
@@ -270,179 +327,253 @@ func cloneRealmTyped(r *schema.Realm) (*schema.Realm, error) {
 								g := *col.Generated
 								nc.Generated = &g
 							}
-							if col.Extensions != nil {
+							if len(col.Extensions) > 0 {
 								ext, err := cloneAnyMap(col.Extensions)
 								if err != nil {
 									return nil, err
 								}
 								nc.Extensions = ext
+							} else if col.Extensions != nil {
+								nc.Extensions = nil
 							}
-							nt.Columns[ci] = &nc
+							nt.Columns[ci] = nc
 						}
 					}
 					if len(tbl.Indexes) > 0 {
 						nt.Indexes = make([]*schema.Index, len(tbl.Indexes))
+						idxBacking := make([]schema.Index, len(tbl.Indexes))
 						for ii, ix := range tbl.Indexes {
-							cix, err := cloneIndex(ix)
-							if err != nil {
+							if ix == nil {
+								continue
+							}
+							if err := cloneIndexInto(&idxBacking[ii], ix, stripPos); err != nil {
 								return nil, err
 							}
-							nt.Indexes[ii] = cix
+							nt.Indexes[ii] = &idxBacking[ii]
 						}
 					}
 					if len(tbl.ForeignKeys) > 0 {
 						nt.ForeignKeys = make([]*schema.ForeignKey, len(tbl.ForeignKeys))
+						fkBacking := make([]schema.ForeignKey, len(tbl.ForeignKeys))
 						for fi, fk := range tbl.ForeignKeys {
 							if fk == nil {
 								continue
 							}
-							nfk := *fk
+							nfk := &fkBacking[fi]
+							*nfk = *fk
 							nfk.Columns = cloneStrings(fk.Columns)
 							nfk.RefColumns = cloneStrings(fk.RefColumns)
-							nfk.Pos = cloneSourcePos(fk.Pos)
-							nt.ForeignKeys[fi] = &nfk
+							if stripPos {
+								nfk.Pos = nil
+							} else {
+								nfk.Pos = cloneSourcePos(fk.Pos)
+							}
+							nt.ForeignKeys[fi] = nfk
 						}
 					}
 					if len(tbl.Checks) > 0 {
 						nt.Checks = make([]*schema.Check, len(tbl.Checks))
+						chkBacking := make([]schema.Check, len(tbl.Checks))
 						for ki, chk := range tbl.Checks {
 							if chk == nil {
 								continue
 							}
-							nchk := *chk
-							nchk.Pos = cloneSourcePos(chk.Pos)
-							nt.Checks[ki] = &nchk
+							nchk := &chkBacking[ki]
+							*nchk = *chk
+							if stripPos {
+								nchk.Pos = nil
+							} else {
+								nchk.Pos = cloneSourcePos(chk.Pos)
+							}
+							nt.Checks[ki] = nchk
 						}
 					}
 					if len(tbl.Triggers) > 0 {
 						nt.Triggers = make([]*schema.Trigger, len(tbl.Triggers))
+						trgBacking := make([]schema.Trigger, len(tbl.Triggers))
 						for tri, trg := range tbl.Triggers {
 							if trg == nil {
 								continue
 							}
-							ntrg := *trg
+							ntrg := &trgBacking[tri]
+							*ntrg = *trg
 							ntrg.Events = cloneStrings(trg.Events)
-							ntrg.Pos = cloneSourcePos(trg.Pos)
-							nt.Triggers[tri] = &ntrg
+							if stripPos {
+								ntrg.Pos = nil
+							} else {
+								ntrg.Pos = cloneSourcePos(trg.Pos)
+							}
+							nt.Triggers[tri] = ntrg
 						}
 					}
 					if len(tbl.RLSPolicies) > 0 {
 						nt.RLSPolicies = make([]*schema.RLSPolicy, len(tbl.RLSPolicies))
+						polBacking := make([]schema.RLSPolicy, len(tbl.RLSPolicies))
 						for pi, pol := range tbl.RLSPolicies {
 							if pol == nil {
 								continue
 							}
-							np := *pol
+							np := &polBacking[pi]
+							*np = *pol
 							np.Roles = cloneStrings(pol.Roles)
-							nt.RLSPolicies[pi] = &np
+							nt.RLSPolicies[pi] = np
 						}
 					}
-					nsc.Tables[ti] = &nt
+					nsc.Tables[ti] = nt
 				}
 			}
 			if len(sc.Views) > 0 {
 				nsc.Views = make([]*schema.View, len(sc.Views))
+				vBacking := make([]schema.View, len(sc.Views))
 				for vi, v := range sc.Views {
 					if v == nil {
 						continue
 					}
-					nv := *v
+					nv := &vBacking[vi]
+					*nv = *v
 					nv.Deps = cloneStrings(v.Deps)
-					nv.Pos = cloneSourcePos(v.Pos)
-					if v.Extensions != nil {
+					if stripPos {
+						nv.Pos = nil
+					} else {
+						nv.Pos = cloneSourcePos(v.Pos)
+					}
+					if len(v.Extensions) > 0 {
 						ext, err := cloneAnyMap(v.Extensions)
 						if err != nil {
 							return nil, err
 						}
 						nv.Extensions = ext
+					} else if v.Extensions != nil {
+						nv.Extensions = nil
 					}
-					nsc.Views[vi] = &nv
+					nsc.Views[vi] = nv
 				}
 			}
 			if len(sc.MaterializedViews) > 0 {
 				nsc.MaterializedViews = make([]*schema.MaterializedView, len(sc.MaterializedViews))
+				mvBacking := make([]schema.MaterializedView, len(sc.MaterializedViews))
 				for mi, mv := range sc.MaterializedViews {
 					if mv == nil {
 						continue
 					}
-					nmv := *mv
-					nmv.Pos = cloneSourcePos(mv.Pos)
-					if mv.Extensions != nil {
+					nmv := &mvBacking[mi]
+					*nmv = *mv
+					if stripPos {
+						nmv.Pos = nil
+					} else {
+						nmv.Pos = cloneSourcePos(mv.Pos)
+					}
+					if len(mv.Extensions) > 0 {
 						ext, err := cloneAnyMap(mv.Extensions)
 						if err != nil {
 							return nil, err
 						}
 						nmv.Extensions = ext
+					} else if mv.Extensions != nil {
+						nmv.Extensions = nil
 					}
 					if len(mv.Indexes) > 0 {
 						nmv.Indexes = make([]*schema.Index, len(mv.Indexes))
+						idxBacking := make([]schema.Index, len(mv.Indexes))
 						for ii, ix := range mv.Indexes {
-							cix, err := cloneIndex(ix)
-							if err != nil {
+							if ix == nil {
+								continue
+							}
+							if err := cloneIndexInto(&idxBacking[ii], ix, stripPos); err != nil {
 								return nil, err
 							}
-							nmv.Indexes[ii] = cix
+							nmv.Indexes[ii] = &idxBacking[ii]
 						}
 					}
-					nsc.MaterializedViews[mi] = &nmv
+					nsc.MaterializedViews[mi] = nmv
 				}
 			}
 			if len(sc.Enums) > 0 {
 				nsc.Enums = make([]*schema.EnumType, len(sc.Enums))
+				enBacking := make([]schema.EnumType, len(sc.Enums))
 				for ei, en := range sc.Enums {
 					if en == nil {
 						continue
 					}
-					nen := *en
+					nen := &enBacking[ei]
+					*nen = *en
 					nen.Values = cloneStrings(en.Values)
-					nen.Pos = cloneSourcePos(en.Pos)
-					nsc.Enums[ei] = &nen
+					if stripPos {
+						nen.Pos = nil
+					} else {
+						nen.Pos = cloneSourcePos(en.Pos)
+					}
+					nsc.Enums[ei] = nen
 				}
 			}
 			if len(sc.Functions) > 0 {
 				nsc.Functions = make([]*schema.Function, len(sc.Functions))
+				fnBacking := make([]schema.Function, len(sc.Functions))
 				for fi, fn := range sc.Functions {
 					if fn == nil {
 						continue
 					}
-					nfn := *fn
-					nfn.Pos = cloneSourcePos(fn.Pos)
-					nsc.Functions[fi] = &nfn
+					nfn := &fnBacking[fi]
+					*nfn = *fn
+					if stripPos {
+						nfn.Pos = nil
+					} else {
+						nfn.Pos = cloneSourcePos(fn.Pos)
+					}
+					nsc.Functions[fi] = nfn
 				}
 			}
 			if len(sc.Procedures) > 0 {
 				nsc.Procedures = make([]*schema.Procedure, len(sc.Procedures))
+				prBacking := make([]schema.Procedure, len(sc.Procedures))
 				for pi, pr := range sc.Procedures {
 					if pr == nil {
 						continue
 					}
-					npr := *pr
-					npr.Pos = cloneSourcePos(pr.Pos)
-					nsc.Procedures[pi] = &npr
+					npr := &prBacking[pi]
+					*npr = *pr
+					if stripPos {
+						npr.Pos = nil
+					} else {
+						npr.Pos = cloneSourcePos(pr.Pos)
+					}
+					nsc.Procedures[pi] = npr
 				}
 			}
 			if len(sc.Sequences) > 0 {
 				nsc.Sequences = make([]*schema.Sequence, len(sc.Sequences))
+				sqBacking := make([]schema.Sequence, len(sc.Sequences))
 				for qi, sq := range sc.Sequences {
 					if sq == nil {
 						continue
 					}
-					nsq := *sq
+					nsq := &sqBacking[qi]
+					*nsq = *sq
 					nsq.MinValue = cloneInt64Ptr(sq.MinValue)
 					nsq.MaxValue = cloneInt64Ptr(sq.MaxValue)
-					nsq.Pos = cloneSourcePos(sq.Pos)
-					nsc.Sequences[qi] = &nsq
+					if stripPos {
+						nsq.Pos = nil
+					} else {
+						nsq.Pos = cloneSourcePos(sq.Pos)
+					}
+					nsc.Sequences[qi] = nsq
 				}
 			}
 			if len(sc.DBExtensions) > 0 {
 				nsc.DBExtensions = make([]*schema.DBExtension, len(sc.DBExtensions))
+				exBacking := make([]schema.DBExtension, len(sc.DBExtensions))
 				for xi, ex := range sc.DBExtensions {
 					if ex == nil {
 						continue
 					}
-					nex := *ex
-					nex.Pos = cloneSourcePos(ex.Pos)
-					nsc.DBExtensions[xi] = &nex
+					nex := &exBacking[xi]
+					*nex = *ex
+					if stripPos {
+						nex.Pos = nil
+					} else {
+						nex.Pos = cloneSourcePos(ex.Pos)
+					}
+					nsc.DBExtensions[xi] = nex
 				}
 			}
 			out.Schemas[si] = nsc

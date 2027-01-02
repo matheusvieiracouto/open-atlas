@@ -280,33 +280,65 @@ func ValidateDefault(dialect, expr string) (string, error) {
 	if s == "" {
 		return "", fmt.Errorf("%w: empty DEFAULT expression", ErrUnsafeSQLFragment)
 	}
-	toks, err := scanBasicSafety("DEFAULT", s)
+	var stackBuf [32]Token
+	toks, err := scanBasicSafetyInto("DEFAULT", s, stackBuf[:0])
 	if err != nil {
 		return "", err
 	}
 
+	c0 := s[0]
 	// 1. Numeric literal
-	if reNumericLit.MatchString(s) {
-		return s, nil
-	}
-	// 2. Boolean / NULL literal
-	upper := strings.ToUpper(s)
-	if upper == "TRUE" || upper == "FALSE" || upper == "NULL" {
-		return s, nil
-	}
-	// 3. SQLite hex blob literal X'...'
-	if reHexBlobLit.MatchString(s) {
-		return s, nil
-	}
-	// 4. Allowlisted 0-argument function / niladic keyword (dialect-aware)
-	normFunc := strings.ToUpper(strings.ReplaceAll(collapseSpaces(s), " ()", "()"))
-	if isSQLiteDialect(dialect) {
-		if normFunc == "CURRENT_TIMESTAMP" || normFunc == "CURRENT_DATE" || normFunc == "CURRENT_TIME" {
+	if (c0 >= '0' && c0 <= '9') || c0 == '+' || c0 == '-' || c0 == '.' {
+		if reNumericLit.MatchString(s) {
 			return s, nil
 		}
-	} else if allowedNiladicFuncs[normFunc] {
-		return s, nil
 	}
+	// 2. Boolean / NULL literal
+	if len(s) == 4 || len(s) == 5 {
+		if strings.EqualFold(s, "TRUE") || strings.EqualFold(s, "FALSE") || strings.EqualFold(s, "NULL") {
+			return s, nil
+		}
+	}
+	// 3. SQLite hex blob literal X'...'
+	if (c0 == 'X' || c0 == 'x') && len(s) >= 3 && s[1] == '\'' {
+		if reHexBlobLit.MatchString(s) {
+			return s, nil
+		}
+	}
+	// 4. Allowlisted 0-argument function / niladic keyword (dialect-aware)
+	if isIdentStart(c0) {
+		var normFunc string
+		if !strings.ContainsAny(s, " \t\n\r") {
+			var upBuf [32]byte
+			if len(s) <= len(upBuf) {
+				for i := 0; i < len(s); i++ {
+					ch := s[i]
+					if ch >= 'a' && ch <= 'z' {
+						ch -= 'a' - 'A'
+					}
+					upBuf[i] = ch
+				}
+				if isSQLiteDialect(dialect) {
+					u := string(upBuf[:len(s)])
+					if u == "CURRENT_TIMESTAMP" || u == "CURRENT_DATE" || u == "CURRENT_TIME" {
+						return s, nil
+					}
+				} else if allowedNiladicFuncs[string(upBuf[:len(s)])] {
+					return s, nil
+				}
+				goto afterNiladic
+			}
+		}
+		normFunc = strings.ToUpper(strings.ReplaceAll(collapseSpaces(s), " ()", "()"))
+		if isSQLiteDialect(dialect) {
+			if normFunc == "CURRENT_TIMESTAMP" || normFunc == "CURRENT_DATE" || normFunc == "CURRENT_TIME" {
+				return s, nil
+			}
+		} else if allowedNiladicFuncs[normFunc] {
+			return s, nil
+		}
+	}
+afterNiladic:
 	// 5. Single-quoted string literal (optionally followed by PG ::type cast)
 	if s[0] == '\'' {
 		endIdx, ok := matchSingleQuotedToks(toks)
@@ -378,7 +410,8 @@ func ValidateExpr(kind, expr string) error {
 	if s == "" {
 		return fmt.Errorf("%w: empty %s expression", ErrUnsafeSQLFragment, kind)
 	}
-	toks, err := scanBasicSafety(kind, s)
+	var stackBuf [32]Token
+	toks, err := scanBasicSafetyInto(kind, s, stackBuf[:0])
 	if err != nil {
 		return err
 	}
@@ -389,24 +422,35 @@ func ValidateExpr(kind, expr string) error {
 // comments, semicolons, backslashes, dollar-quoting ($$/$tag$), escape/unicode strings (E'...', U&'...'),
 // unbalanced quotes/parens, and top-level commas — including SQLite [...] and `...` identifiers (Parte A7).
 func scanBasicSafety(kind, s string) ([]Token, error) {
-	for _, r := range s {
-		if r < 0x20 && r != '\t' && r != '\n' && r != '\r' {
+	return scanBasicSafetyInto(kind, s, nil)
+}
+
+func scanBasicSafetyInto(kind, s string, buf []Token) ([]Token, error) {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' {
 			return nil, fmt.Errorf("%w: control character forbidden in %s expression %q", ErrUnsafeSQLFragment, kind, s)
 		}
-		if r == 0x7f {
+		if c == 0x7f {
 			return nil, fmt.Errorf("%w: control character forbidden in %s expression %q", ErrUnsafeSQLFragment, kind, s)
 		}
 	}
-	toks, err := TokenizeAll("", s)
+	toks, err := tokenizeInto("", s, true, buf)
 	if err != nil {
 		return nil, fmt.Errorf("%w: invalid SQL tokens in %s expression %q: %v", ErrUnsafeSQLFragment, kind, s, err)
 	}
 	// Newlines/CR outside quoted strings are allowed in multiline CHECK/GENERATED/WHERE/INDEX_PART expressions,
 	// but forbidden in DEFAULT and other single-line contexts.
 	allowOuterNewline := false
-	switch strings.ToUpper(strings.TrimSpace(kind)) {
+	switch kind {
 	case "CHECK", "GENERATED", "WHERE", "INDEX_PART":
 		allowOuterNewline = true
+	case "DEFAULT":
+	default:
+		switch strings.ToUpper(strings.TrimSpace(kind)) {
+		case "CHECK", "GENERATED", "WHERE", "INDEX_PART":
+			allowOuterNewline = true
+		}
 	}
 	if !allowOuterNewline {
 		prevEnd := 0
@@ -465,11 +509,26 @@ func scanBasicSafety(kind, s string) ([]Token, error) {
 }
 
 func checkForbiddenKeywordsToks(kind, s string, toks []Token) error {
+	var upBuf [32]byte
 	for _, tk := range toks {
 		if tk.Kind == TokWord {
-			word := strings.ToUpper(tk.Val)
-			if forbiddenExprKeywords[word] {
-				return fmt.Errorf("%w: forbidden keyword %q in %s expression %q", ErrUnsafeSQLFragment, word, kind, s)
+			v := tk.Val
+			if len(v) <= len(upBuf) {
+				for i := 0; i < len(v); i++ {
+					c := v[i]
+					if c >= 'a' && c <= 'z' {
+						c -= 'a' - 'A'
+					}
+					upBuf[i] = c
+				}
+				if forbiddenExprKeywords[string(upBuf[:len(v)])] {
+					return fmt.Errorf("%w: forbidden keyword %q in %s expression %q", ErrUnsafeSQLFragment, string(upBuf[:len(v)]), kind, s)
+				}
+			} else {
+				word := strings.ToUpper(v)
+				if forbiddenExprKeywords[word] {
+					return fmt.Errorf("%w: forbidden keyword %q in %s expression %q", ErrUnsafeSQLFragment, word, kind, s)
+				}
 			}
 		}
 	}
@@ -515,8 +574,15 @@ func isIdentChar(b byte) bool {
 }
 
 func isSQLiteDialect(dialect string) bool {
-	d := strings.ToLower(strings.TrimSpace(dialect))
-	return d == "sqlite" || d == "sqlite3"
+	switch dialect {
+	case "sqlite", "sqlite3":
+		return true
+	case "", "postgres", "postgresql", "pg":
+		return false
+	default:
+		d := strings.ToLower(strings.TrimSpace(dialect))
+		return d == "sqlite" || d == "sqlite3"
+	}
 }
 
 // ValidateCollationName ensures a collation identifier is safe against SQL injection.

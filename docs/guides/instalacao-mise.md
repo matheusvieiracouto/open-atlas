@@ -70,7 +70,11 @@ mise run check
 mise run docs
 ```
 
-## 4. Evolução futura no ecossistema `mise`
+## 4. Variáveis de ambiente e perfis (`mise.local.toml`, `MISE_ENV` e `.env`)
+
+Para configurar URLs de banco, tokens e perfis (`preview`, `production`, `beta`) sem passar segredos no terminal, veja o guia completo em [Variáveis de Ambiente, Perfis `.env` e Integração com `mise`](./variaveis-ambiente-mise.md) e o modelo [`.env.example`](../../.env.example).
+
+## 5. Evolução futura no ecossistema `mise`
 
 Quando o Stratum atingir maturidade pública com releases estáveis:
 

@@ -58,6 +58,9 @@ func runMigrateTest(ctx context.Context, args []string, stdout, _ io.Writer) err
 	if devURL == "" && envObj != nil {
 		devURL = strings.TrimSpace(envObj.Dev)
 	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
 	if strings.HasPrefix(strings.ToLower(devURL), "env://") {
 		resolved, rErr := resolveEnvURIs([]string{devURL}, envObj)
 		if rErr != nil {

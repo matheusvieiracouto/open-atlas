@@ -14,8 +14,22 @@
     {
       "name": "--env",
       "type": "string",
-      "description": "set which env from the config file to use",
+      "description": "set which env profile (.env.\u003cprofile\u003e and/or atlas.hcl env) to use",
       "atlas_origin": "cmd/atlas/internal/cmdapi/cmdapi.go:97"
+    },
+    {
+      "name": "--env-file",
+      "type": "strings",
+      "repeatable": true,
+      "description": "load environment variables from an explicit .env file (repeatable)",
+      "atlas_origin": "stratum-extension"
+    },
+    {
+      "name": "--no-dotenv",
+      "type": "bool",
+      "default": "false",
+      "description": "disable automatic .env / .env.\u003cprofile\u003e file loading",
+      "atlas_origin": "stratum-extension"
     },
     {
       "name": "--var",

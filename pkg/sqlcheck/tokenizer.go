@@ -45,21 +45,34 @@ func TokenizeAll(dialect, src string) ([]Token, error) {
 }
 
 func tokenizeInternal(dialect, src string, keepComments bool) ([]Token, error) {
-	d := strings.ToLower(strings.TrimSpace(dialect))
-	isPG := d == "postgres" || d == "postgresql" || d == "pg"
-	isSQLite := !isPG // "sqlite" or ""
-
 	initCap := len(src) / 8
 	if initCap < 8 {
 		initCap = 8
 	}
-	out := make([]Token, 0, initCap)
+	return tokenizeInto(dialect, src, keepComments, make([]Token, 0, initCap))
+}
+
+func tokenizeInto(dialect, src string, keepComments bool, out []Token) ([]Token, error) {
+	var isPG, isEmpty bool
+	switch dialect {
+	case "sqlite", "sqlite3":
+	case "":
+		isEmpty = true
+	case "postgres", "postgresql", "pg":
+		isPG = true
+	default:
+		d := strings.ToLower(strings.TrimSpace(dialect))
+		isEmpty = d == ""
+		isPG = d == "postgres" || d == "postgresql" || d == "pg"
+	}
+	isSQLite := !isPG // "sqlite" or ""
+
 	n := len(src)
 	i := 0
 	for i < n {
 		c := src[i]
 		if c < 0x80 {
-			if unicode.IsSpace(rune(c)) {
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v' {
 				i++
 				continue
 			}
@@ -109,7 +122,7 @@ func tokenizeInternal(dialect, src string, keepComments bool) ([]Token, error) {
 			continue
 		}
 		// PostgreSQL E'...' / e'...' escape string literal (also flagged in empty dialect so ValidateExpr catches it)
-		if (c == 'E' || c == 'e') && i+1 < n && src[i+1] == '\'' && (isPG || d == "") {
+		if (c == 'E' || c == 'e') && i+1 < n && src[i+1] == '\'' && (isPG || isEmpty) {
 			start := i
 			i += 2
 			closed := false
@@ -137,7 +150,7 @@ func tokenizeInternal(dialect, src string, keepComments bool) ([]Token, error) {
 			continue
 		}
 		// PostgreSQL U&'...' / u&'...' unicode string literal (also flagged in empty dialect)
-		if (c == 'U' || c == 'u') && i+2 < n && src[i+1] == '&' && src[i+2] == '\'' && (isPG || d == "") {
+		if (c == 'U' || c == 'u') && i+2 < n && src[i+1] == '&' && src[i+2] == '\'' && (isPG || isEmpty) {
 			start := i
 			i += 3
 			closed := false
@@ -181,7 +194,7 @@ func tokenizeInternal(dialect, src string, keepComments bool) ([]Token, error) {
 			continue
 		}
 		// Dollar-quoted string $$...$$ or $tag$...$tag$ (PostgreSQL & empty dialect)
-		if c == '$' && (isPG || d == "") {
+		if c == '$' && (isPG || isEmpty) {
 			if tagEnd := matchDollarTag(src, i); tagEnd > i {
 				tag := src[i:tagEnd]
 				start := i
@@ -519,7 +532,8 @@ func CheckNoTxControl(dialect, stmt string) error {
 // (an unquoted semicolon outside parentheses and trigger/function bodies followed by
 // additional non-comment tokens) (Parte A4).
 func CheckSingleStatement(dialect, stmt string) error {
-	toks, err := Tokenize(dialect, stmt)
+	var stackBuf [32]Token
+	toks, err := tokenizeInto(dialect, stmt, false, stackBuf[:0])
 	if err != nil {
 		return fmt.Errorf("sqlcheck: cannot tokenize statement: %w", err)
 	}
@@ -541,7 +555,8 @@ type NonTxClassification struct {
 // a regular transaction (CONCURRENTLY, VACUUM, CALL, DO, PRAGMA, CREATE/DROP DATABASE,
 // ALTER SYSTEM, DISCARD, CLUSTER) (Parte A4).
 func ClassifyNonTxStatement(dialect, stmt string) NonTxClassification {
-	toks, err := Tokenize(dialect, stmt)
+	var stackBuf [48]Token
+	toks, err := tokenizeInto(dialect, stmt, false, stackBuf[:0])
 	if err != nil || len(toks) == 0 {
 		return NonTxClassification{}
 	}
@@ -621,16 +636,16 @@ func ClassifyNonTxStatement(dialect, stmt string) NonTxClassification {
 						cls.IndexSchema = pgNormIdent(toks[j])
 						cls.IndexName = pgNormIdent(toks[j+2])
 						j += 3
-					} else if !(toks[j].Kind == TokWord && strings.ToUpper(toks[j].Val) == "ON") {
+					} else if !(toks[j].Kind == TokWord && strings.EqualFold(toks[j].Val, "ON")) {
 						cls.IndexName = pgNormIdent(toks[j])
 						j++
 					}
 				}
 				// Scan for ON [ONLY] [schema.]table to capture target schema and table
 				for k := j; k < len(toks); k++ {
-					if toks[k].Kind == TokWord && strings.ToUpper(toks[k].Val) == "ON" {
+					if toks[k].Kind == TokWord && strings.EqualFold(toks[k].Val, "ON") {
 						m := k + 1
-						if m < len(toks) && toks[m].Kind == TokWord && strings.ToUpper(toks[m].Val) == "ONLY" {
+						if m < len(toks) && toks[m].Kind == TokWord && strings.EqualFold(toks[m].Val, "ONLY") {
 							m++
 						}
 						if m < len(toks) && (toks[m].Kind == TokWord || toks[m].Kind == TokIdent) {

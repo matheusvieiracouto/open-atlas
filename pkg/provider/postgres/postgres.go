@@ -183,70 +183,129 @@ type hooks struct{}
 
 func (hooks) NormalizeType(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
-	var b strings.Builder
-	b.Grow(len(s))
+	if s == "" {
+		return "", nil
+	}
+	var stackBuf [64]byte
+	var buf []byte
+	if len(s) <= len(stackBuf) {
+		buf = stackBuf[:0]
+	} else {
+		buf = make([]byte, 0, len(s))
+	}
 	inQuote := false
 	prevSpace := false
 	parenIdx := -1
+	changed := len(s) != len(raw)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c == '"' {
 			inQuote = !inQuote
 			prevSpace = false
-			b.WriteByte(c)
+			buf = append(buf, c)
 			continue
 		}
 		if inQuote {
-			b.WriteByte(c)
+			buf = append(buf, c)
 			continue
 		}
 		if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' || c == '\v' {
-			if !prevSpace && b.Len() > 0 {
-				b.WriteByte(' ')
+			if !prevSpace && len(buf) > 0 {
+				buf = append(buf, ' ')
 				prevSpace = true
+				if c != ' ' {
+					changed = true
+				}
+			} else {
+				changed = true
 			}
 			continue
 		}
 		prevSpace = false
 		if c == '(' && parenIdx < 0 {
-			parenIdx = b.Len()
+			parenIdx = len(buf)
 		}
 		if c >= 'A' && c <= 'Z' {
-			b.WriteByte(c + ('a' - 'A'))
+			buf = append(buf, c+('a'-'A'))
+			changed = true
 		} else {
-			b.WriteByte(c)
+			buf = append(buf, c)
 		}
 	}
-	low := b.String()
-	if len(low) > 0 && low[len(low)-1] == ' ' {
-		low = low[:len(low)-1]
+	for len(buf) > 0 && buf[len(buf)-1] == ' ' {
+		buf = buf[:len(buf)-1]
+		changed = true
 	}
 	// Preserve trailing array brackets []
+	arrCount := 0
+	for len(buf) >= 2 && buf[len(buf)-2] == '[' && buf[len(buf)-1] == ']' {
+		arrCount++
+		buf = buf[:len(buf)-2]
+		for len(buf) > 0 && buf[len(buf)-1] == ' ' {
+			buf = buf[:len(buf)-1]
+		}
+	}
 	arrSuffix := ""
-	for strings.HasSuffix(low, "[]") {
-		arrSuffix += "[]"
-		low = strings.TrimSpace(strings.TrimSuffix(low, "[]"))
+	switch arrCount {
+	case 0:
+	case 1:
+		arrSuffix = "[]"
+	case 2:
+		arrSuffix = "[][]"
+	default:
+		arrSuffix = strings.Repeat("[]", arrCount)
 	}
 	// Preserve typmod (...) — only match '(' outside double-quoted identifiers
-	base := low
-	typmod := ""
-	if parenIdx > 0 && parenIdx < len(low) {
-		base = strings.TrimSpace(low[:parenIdx])
-		typmod = strings.TrimSpace(low[parenIdx:])
+	baseBytes := buf
+	var typmodBytes []byte
+	if parenIdx > 0 && parenIdx < len(buf) {
+		baseEnd := parenIdx
+		for baseEnd > 0 && buf[baseEnd-1] == ' ' {
+			baseEnd--
+		}
+		baseBytes = buf[:baseEnd]
+		tmStart := parenIdx
+		for tmStart < len(buf) && buf[tmStart] == ' ' {
+			tmStart++
+		}
+		typmodBytes = buf[tmStart:]
 	}
-	aliases := pgTypeAliases
-	if canon, ok := aliases[base]; ok {
-		base = canon
+	if canon, ok := pgTypeAliases[string(baseBytes)]; ok {
+		if len(typmodBytes) == 0 && arrCount == 0 {
+			return canon, nil
+		}
+		if len(typmodBytes) > 0 {
+			if strings.HasSuffix(canon, " with time zone") {
+				prefix := canon[:len(canon)-len(" with time zone")]
+				return prefix + string(typmodBytes) + " with time zone" + arrSuffix, nil
+			}
+			if strings.HasSuffix(canon, " without time zone") {
+				prefix := canon[:len(canon)-len(" without time zone")]
+				return prefix + string(typmodBytes) + " without time zone" + arrSuffix, nil
+			}
+			return canon + string(typmodBytes) + arrSuffix, nil
+		}
+		return canon + arrSuffix, nil
 	}
-	if typmod != "" && strings.HasSuffix(base, " with time zone") {
-		prefix := strings.TrimSuffix(base, " with time zone")
-		return prefix + typmod + " with time zone" + arrSuffix, nil
+	if len(typmodBytes) == 0 && arrCount == 0 {
+		if !changed {
+			return s, nil
+		}
+		return string(baseBytes), nil
 	}
-	if typmod != "" && strings.HasSuffix(base, " without time zone") {
-		prefix := strings.TrimSuffix(base, " without time zone")
-		return prefix + typmod + " without time zone" + arrSuffix, nil
+	if len(typmodBytes) > 0 {
+		base := string(baseBytes)
+		if strings.HasSuffix(base, " with time zone") {
+			prefix := base[:len(base)-len(" with time zone")]
+			return prefix + string(typmodBytes) + " with time zone" + arrSuffix, nil
+		}
+		if strings.HasSuffix(base, " without time zone") {
+			prefix := base[:len(base)-len(" without time zone")]
+			return prefix + string(typmodBytes) + " without time zone" + arrSuffix, nil
+		}
+		return base + string(typmodBytes) + arrSuffix, nil
 	}
-	return base + typmod + arrSuffix, nil
+	return string(baseBytes) + arrSuffix, nil
 }
 func (hooks) NormalizeDefault(expr string) (string, error) { return strings.TrimSpace(expr), nil }
 func (hooks) NeedsTableRebuild(_, _ *schema.Table, _ plan.Capabilities) (bool, string) {

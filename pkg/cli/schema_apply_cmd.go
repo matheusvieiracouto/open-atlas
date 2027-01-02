@@ -73,6 +73,14 @@ func runSchemaApply(ctx context.Context, args []string, stdout, stderr io.Writer
 	}
 
 	if len(toURIs) == 0 {
+		if fs := fallbackSchemaSrc(); fs != "" {
+			toURIs = []string{fs}
+		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
+	if len(toURIs) == 0 {
 		return fmt.Errorf("flag --to ou env.src é obrigatória para schema apply")
 	}
 	if format != "" && !strings.EqualFold(format, "text") && !strings.EqualFold(format, "json") {

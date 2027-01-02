@@ -97,6 +97,19 @@ func runSchemaPlan(ctx context.Context, args []string, stdout, stderr io.Writer)
 	noBackup := getBoolFlag(args, "--no-backup")
 	allowAttach := getBoolFlag(args, "--allow-attach")
 
+	if len(fromURIs) == 0 {
+		if fu := fallbackTargetURL(); fu != "" {
+			fromURIs = []string{fu}
+		}
+	}
+	if len(toURIs) == 0 {
+		if fs := fallbackSchemaSrc(); fs != "" {
+			toURIs = []string{fs}
+		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
 	if len(fromURIs) == 0 || len(toURIs) == 0 {
 		return fmt.Errorf("schema plan: flags --from (ou --url) e --to são obrigatórias (ou --plan <arquivo> para inspecionar um plano salvo)")
 	}

@@ -71,11 +71,21 @@ func runSchemaTest(ctx context.Context, args []string, extraPaths []string, stdo
 		}
 	}
 
+	if len(srcURIs) == 0 {
+		if fs := fallbackSchemaSrc(); fs != "" {
+			srcURIs = []string{fs}
+		} else if fu := fallbackTargetURL(); fu != "" {
+			srcURIs = []string{fu}
+		}
+	}
+	if devURL == "" {
+		devURL = fallbackDevURL()
+	}
 	if format != "" && !strings.EqualFold(format, "text") && !strings.EqualFold(format, "json") {
 		return fmt.Errorf("formato não suportado em schema test: %q (use text ou json)", format)
 	}
 	if len(srcURIs) == 0 {
-		return fmt.Errorf("flag --url (-u), --to ou env.src é obrigatória para schema test")
+		return fmt.Errorf("flag --url (-u), --to, env.src ou STRATUM_SRC/STRATUM_URL é obrigatória para schema test")
 	}
 
 	srcURIs, err = resolveEnvURIs(srcURIs, envObj)

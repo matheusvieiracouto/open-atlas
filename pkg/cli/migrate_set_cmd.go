@@ -31,7 +31,7 @@ func runMigrateSet(ctx context.Context, args []string, rawVersion string, stdout
 		return err
 	}
 
-	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "")
+	hasExplicitDir := flagValue(args, "--dir", "") != "" || (envObj != nil && envObj.Migration.Dir != "") || fallbackMigrationDir() != ""
 	revSchema := flagValue(args, "--revisions-schema", "")
 	if revSchema == "" && envObj != nil {
 		revSchema = envObj.Migration.RevisionsSchema

@@ -57,7 +57,10 @@ func resolveLiveTargetURL(args []string, envObj *config.Env, cmdName string) (st
 		rawURL = envObj.URL
 	}
 	if strings.TrimSpace(rawURL) == "" {
-		return "", "", fmt.Errorf("flag --url (-u) ou env.url é obrigatória para %s", cmdName)
+		rawURL = fallbackTargetURL()
+	}
+	if strings.TrimSpace(rawURL) == "" {
+		return "", "", fmt.Errorf("flag --url (-u), env.url ou STRATUM_URL/DATABASE_URL é obrigatória para %s", cmdName)
 	}
 	if strings.HasPrefix(rawURL, "env://") {
 		res, err := resolveEnvURIs([]string{rawURL}, envObj)
