@@ -1242,6 +1242,14 @@ func (s *session) InspectSchema(ctx context.Context, name string, _ provider.Ins
 					WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid AND d.deptype IN ('e', 'a', 'i')
 				)
 			  )
+			  AND NOT (
+				c.relkind = 'S'
+				AND EXISTS (
+					SELECT 1 FROM pg_catalog.pg_depend d
+					WHERE d.classid = 'pg_catalog.pg_class'::regclass AND d.objid = c.oid
+					  AND d.refclassid = 'pg_catalog.pg_class'::regclass AND d.deptype = 'a'
+				)
+			  )
 			  AND NOT EXISTS (
 				SELECT 1 FROM pg_catalog.pg_depend d
 				JOIN pg_catalog.pg_extension ext ON ext.oid = d.refobjid AND d.refclassid = 'pg_catalog.pg_extension'::regclass
@@ -2002,13 +2010,15 @@ func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle,
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $10::jsonb, $11)
 		ON CONFLICT (version) DO UPDATE SET
 			applied = excluded.applied,
+			total = excluded.total,
+			hash = CASE WHEN excluded.hash != '' THEN excluded.hash ELSE r.hash END,
 			partial_hashes = CASE
-				WHEN excluded.applied >= r.total THEN NULL
+				WHEN excluded.applied >= excluded.total THEN NULL
 				WHEN $12 != '' THEN COALESCE(r.partial_hashes, '[]'::jsonb) || to_jsonb($12::text)
 				ELSE r.partial_hashes
 			END,
 			execution_time = r.execution_time + excluded.execution_time,
-			error = CASE WHEN excluded.applied >= r.total THEN NULL ELSE 'stratum:in_progress' END,
+			error = CASE WHEN excluded.applied >= excluded.total THEN NULL ELSE 'stratum:in_progress' END,
 			error_stmt = NULL`, s.revTableSQL()),
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
 		rev.ExecutedAt.UTC(), rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion, stmtHash)

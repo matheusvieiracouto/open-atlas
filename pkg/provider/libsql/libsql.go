@@ -109,12 +109,14 @@ func (p *Provider) OpenWithDSN(ctx context.Context, dsn DSN, token string, opts 
 		leaseTTL:  p.leaseTTL,
 		redactor:  p.redactor,
 		readOnly:  opts.ReadOnly,
+		closeCh:   make(chan struct{}),
 	}, nil
 }
 
 type session struct {
 	mu             sync.RWMutex
 	opWG           sync.WaitGroup
+	closeCh        chan struct{}
 	dsn            DSN
 	transport      hranaTransport
 	ownerID        string
@@ -248,6 +250,9 @@ func (s *session) Close(ctx context.Context) error {
 		return nil
 	}
 	s.closed = true
+	if s.closeCh != nil {
+		close(s.closeCh)
+	}
 	tr := s.transport
 	s.mu.Unlock()
 	s.opWG.Wait()
@@ -310,6 +315,32 @@ func (s *session) InspectSchema(ctx context.Context, name string, opts provider.
 	if res == nil {
 		return &schema.Schema{Name: name}, nil
 	}
+	// First pass: collect virtual table names so FTS5/FTS4/R-Tree shadow tables are filtered out.
+	vtabNames := make(map[string]bool)
+	for _, row := range res.Rows {
+		if len(row) < 4 {
+			continue
+		}
+		objTypeVal, _ := row[0].GoValue()
+		objNameVal, _ := row[1].GoValue()
+		sqlVal, _ := row[3].GoValue()
+		objType, _ := objTypeVal.(string)
+		objName, _ := objNameVal.(string)
+		ddl, _ := sqlVal.(string)
+		if strings.EqualFold(objType, "table") && isCreateVirtualTableSQL(ddl) {
+			vtabNames[strings.ToLower(objName)] = true
+		}
+	}
+	shadowNames := make(map[string]bool, len(vtabNames)*11)
+	for vt := range vtabNames {
+		for _, suf := range []string{"_data", "_idx", "_content", "_docsize", "_config", "_node", "_parent", "_rowid", "_stat", "_segdir", "_segments"} {
+			shadowNames[vt+suf] = true
+		}
+	}
+	isShadowTable := func(n string) bool {
+		return len(shadowNames) > 0 && shadowNames[strings.ToLower(n)]
+	}
+
 	for _, row := range res.Rows {
 		if len(row) < 4 {
 			continue
@@ -326,10 +357,10 @@ func (s *session) InspectSchema(ctx context.Context, name string, opts provider.
 		if ddl == "" {
 			continue
 		}
-		if !opts.IncludeSystem && (isInternalLibSQLTable(objName) || isInternalLibSQLTable(tblName)) {
+		if !opts.IncludeSystem && (isInternalLibSQLTable(objName) || isInternalLibSQLTable(tblName) || isShadowTable(objName) || isShadowTable(tblName)) {
 			continue
 		}
-		if strings.EqualFold(objType, "table") && isCreateVirtualTableSQL(ddl) {
+		if strings.EqualFold(objType, "table") && vtabNames[strings.ToLower(objName)] {
 			virtualTables = append(virtualTables, schema.UnsupportedObject{
 				Kind:   "virtual_table",
 				Name:   objName,

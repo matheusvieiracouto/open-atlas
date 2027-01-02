@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"runtime"
@@ -18,10 +19,33 @@ const (
 	EnvAuthTokenPrimary = "STRATUM_LIBSQL_AUTH_TOKEN"
 	EnvAuthTokenLibSQL  = "LIBSQL_AUTH_TOKEN"
 	EnvAuthTokenTurso   = "TURSO_AUTH_TOKEN"
-	EnvAuthTokenFile    = "STRATUM_LIBSQL_AUTH_TOKEN_FILE"
-	EnvAuthTokenFileAlt = "LIBSQL_AUTH_TOKEN_FILE"
-	maxTokenFileBytes   = 8192
+	EnvAuthTokenFile         = "STRATUM_LIBSQL_AUTH_TOKEN_FILE"
+	EnvAuthTokenFileAlt      = "LIBSQL_AUTH_TOKEN_FILE"
+	EnvAuthTokenTursoFile    = "STRATUM_TURSO_AUTH_TOKEN_FILE"
+	EnvAuthTokenTursoFileAlt = "TURSO_AUTH_TOKEN_FILE"
+	EnvAllowInsecureHTTP     = "STRATUM_ALLOW_INSECURE_HTTP"
+	maxTokenFileBytes        = 8192
 )
+
+// IsLoopbackHost reports whether hostport targets a loopback interface (localhost, 127.0.0.0/8, ::1).
+func IsLoopbackHost(hostport string) bool {
+	h := strings.TrimSpace(hostport)
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.TrimPrefix(strings.TrimSuffix(h, "]"), "[")
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
+}
+
+// AllowInsecureHTTP reports whether plaintext HTTP/WS is explicitly enabled for non-loopback hosts.
+func AllowInsecureHTTP() bool {
+	v := strings.ToLower(strings.TrimSpace(os.Getenv(EnvAllowInsecureHTTP)))
+	return v == "1" || v == "true" || v == "yes"
+}
 
 // TransportKind selects HTTP (/v2/pipeline) or RFC 6455 WebSocket (hrana-json).
 type TransportKind string
@@ -116,11 +140,21 @@ func ParseDSN(raw string) (DSN, error) {
 		Path:   basePath,
 	}
 
+	checkInsecure := func() error {
+		if !IsLoopbackHost(u.Host) && !AllowInsecureHTTP() {
+			return fmt.Errorf("libsql: insecure plaintext HTTP/WS is forbidden for non-loopback host %q (set %s=1 to override)", u.Host, EnvAllowInsecureHTTP)
+		}
+		return nil
+	}
+
 	switch scheme {
 	case "libsql":
 		tlsMode := strings.ToLower(strings.TrimSpace(lowerQuery["tls"]))
 		useInsecure := tlsMode == "0" || tlsMode == "false" || tlsMode == "off"
 		if useInsecure {
+			if err := checkInsecure(); err != nil {
+				return DSN{}, err
+			}
 			out.HTTPBase = "http://" + u.Host + basePath
 			out.WSURL = "ws://" + u.Host + basePath
 		} else {
@@ -137,6 +171,9 @@ func ParseDSN(raw string) (DSN, error) {
 		out.WSURL = "wss://" + u.Host + basePath
 		out.Transport = TransportHTTP
 	case "http":
+		if err := checkInsecure(); err != nil {
+			return DSN{}, err
+		}
 		out.HTTPBase = "http://" + u.Host + basePath
 		out.WSURL = "ws://" + u.Host + basePath
 		out.Transport = TransportHTTP
@@ -145,6 +182,9 @@ func ParseDSN(raw string) (DSN, error) {
 		out.WSURL = "wss://" + u.Host + basePath
 		out.Transport = TransportWS
 	case "ws":
+		if err := checkInsecure(); err != nil {
+			return DSN{}, err
+		}
 		out.HTTPBase = "http://" + u.Host + basePath
 		out.WSURL = "ws://" + u.Host + basePath
 		out.Transport = TransportWS
@@ -168,7 +208,7 @@ func ResolveToken(redactor *secret.Redactor) (string, error) {
 			return tok, nil
 		}
 	}
-	for _, fileEnv := range []string{EnvAuthTokenFile, EnvAuthTokenFileAlt} {
+	for _, fileEnv := range []string{EnvAuthTokenFile, EnvAuthTokenFileAlt, EnvAuthTokenTursoFile, EnvAuthTokenTursoFileAlt} {
 		if p, ok := os.LookupEnv(fileEnv); ok && strings.TrimSpace(p) != "" {
 			return ReadTokenFile(strings.TrimSpace(p), redactor)
 		}

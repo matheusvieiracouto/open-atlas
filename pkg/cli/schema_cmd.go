@@ -323,10 +323,11 @@ func renderRealmSQL(ctx context.Context, dialect string, realm *schema.Realm) (s
 	}
 	empty := &schema.Realm{Schemas: []*schema.Schema{{Name: defSchema}}}
 	ep, err := eng.GeneratePlan(ctx, plan.PlanRequest{
-		ToolVersion: Version,
-		FromState:   empty,
-		ToState:     realm,
-		Options:     plan.PlanOptions{AllowDestructive: true},
+		ToolVersion:    Version,
+		TargetIdentity: defaultSchemaPlanIdentity(dialect),
+		FromState:      empty,
+		ToState:        realm,
+		Options:        plan.PlanOptions{AllowDestructive: true},
 	}, p.DiffHooks(), p.PlanRenderer())
 	if err != nil {
 		return "", err
@@ -494,10 +495,11 @@ func runSchemaDiff(ctx context.Context, args []string, stdout, stderr io.Writer)
 	}
 	eng := diff.NewEngine()
 	ep, err := eng.GeneratePlan(ctx, plan.PlanRequest{
-		ToolVersion: Version,
-		FromState:   fromRealm,
-		ToState:     toRealm,
-		Options:     plan.PlanOptions{AllowDestructive: true},
+		ToolVersion:    Version,
+		TargetIdentity: defaultSchemaPlanIdentity(dialect),
+		FromState:      fromRealm,
+		ToState:        toRealm,
+		Options:        plan.PlanOptions{AllowDestructive: true},
 	}, p.DiffHooks(), p.PlanRenderer())
 	if err != nil {
 		return err

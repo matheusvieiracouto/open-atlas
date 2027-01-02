@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"stratum/pkg/provider"
@@ -70,18 +71,58 @@ func (s *session) Acquire(ctx context.Context, name string, timeout time.Duratio
 			return nil, err
 		}
 		if acquired {
-			unlock := func(uCtx context.Context) error {
-				if err := s.beginOp(); err != nil {
-					return err
+			renewInterval := leaseTTL / 3
+			if renewInterval < 50*time.Millisecond {
+				renewInterval = 50 * time.Millisecond
+			}
+			hbCtx, hbCancel := context.WithCancel(ctx)
+			var hbWg sync.WaitGroup
+			hbWg.Add(1)
+			go func() {
+				defer hbWg.Done()
+				ticker := time.NewTicker(renewInterval)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-hbCtx.Done():
+						return
+					case <-s.closeCh:
+						return
+					case <-ticker.C:
+						if err := s.beginOp(); err != nil {
+							return
+						}
+						newExpMS := time.Now().UTC().Add(leaseTTL).UnixMilli()
+						rCtx, rCancel := context.WithTimeout(hbCtx, renewInterval)
+						_, _ = s.transport.Execute(rCtx,
+							`UPDATE stratum_schema_locks SET expires_at = ? WHERE lock_name = ? AND owner_id = ?`,
+							newExpMS, name, ownerID,
+						)
+						rCancel()
+						s.endOp()
+					}
 				}
-				defer s.endOp()
-				relCtx, cancel := context.WithTimeout(context.WithoutCancel(uCtx), 5*time.Second)
-				defer cancel()
-				_, delErr := s.transport.Execute(relCtx,
-					`DELETE FROM stratum_schema_locks WHERE lock_name = ? AND owner_id = ?`,
-					name, ownerID,
-				)
-				return delErr
+			}()
+
+			var unlockOnce sync.Once
+			var unlockErr error
+			unlock := func(uCtx context.Context) error {
+				unlockOnce.Do(func() {
+					hbCancel()
+					hbWg.Wait()
+					if err := s.beginOp(); err != nil {
+						unlockErr = err
+						return
+					}
+					defer s.endOp()
+					relCtx, cancel := context.WithTimeout(context.WithoutCancel(uCtx), 5*time.Second)
+					defer cancel()
+					_, unlockErr = s.transport.Execute(relCtx,
+						`DELETE FROM stratum_schema_locks WHERE lock_name = ? AND owner_id = ?`,
+						name, ownerID,
+					)
+				})
+				return unlockErr
 			}
 			return unlock, nil
 		}

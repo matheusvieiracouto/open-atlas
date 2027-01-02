@@ -190,10 +190,11 @@ func runMigrateDiff(ctx context.Context, args []string, rawName string, stdout, 
 	}
 	eng := diff.NewEngine()
 	pl, err := eng.GeneratePlan(ctx, plan.PlanRequest{
-		ToolVersion: Version,
-		FromState:   fromRealm,
-		ToState:     toRealm,
-		Options:     plan.PlanOptions{AllowDestructive: true},
+		ToolVersion:    Version,
+		TargetIdentity: defaultSchemaPlanIdentity(dialect),
+		FromState:      fromRealm,
+		ToState:        toRealm,
+		Options:        plan.PlanOptions{AllowDestructive: true},
 	}, p.DiffHooks(), p.PlanRenderer())
 	if err != nil {
 		return fmt.Errorf("migrate diff plan: %w", err)

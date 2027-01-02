@@ -239,10 +239,28 @@ func computeMigrationPlan(files []*migdir.File, revs []provider.Revision, execOr
 	if len(revs) == 0 && effectiveBaseline == "" {
 		files = migdir.EffectiveReplayFiles(files)
 	}
+	var latestAppliedCheckpoint string
+	for _, f := range files {
+		if !f.IsCheckpoint() {
+			continue
+		}
+		if _, ok := st.revByVersion[f.Version]; ok && f.Version > latestAppliedCheckpoint {
+			latestAppliedCheckpoint = f.Version
+		}
+	}
 	var rawPending []*migdir.File
 	for _, f := range files {
 		if len(revs) > 0 && f.IsCheckpoint() {
 			if _, ok := st.revByVersion[f.Version]; !ok {
+				continue
+			}
+		}
+		if latestAppliedCheckpoint != "" && f.Version < latestAppliedCheckpoint {
+			if _, hasRev := st.revByVersion[f.Version]; !hasRev {
+				st.applied = append(st.applied, f.Version)
+				if f.Version > st.maxApplied {
+					st.maxApplied = f.Version
+				}
 				continue
 			}
 		}

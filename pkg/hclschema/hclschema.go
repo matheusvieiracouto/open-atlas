@@ -254,6 +254,21 @@ func marshalDialect(dialect string, realm *schema.Realm) (string, error) {
 			}
 		}
 
+		for _, en := range sc.Enums {
+			root.AppendNewline()
+			eBlock := root.AppendNewBlock("enum", []string{en.Name})
+			eb := eBlock.Body()
+			if isIdent(sname) {
+				eb.SetAttributeTraversal("schema", hcl.Traversal{
+					hcl.TraverseRoot{Name: "schema"},
+					hcl.TraverseAttr{Name: sname},
+				})
+			} else {
+				eb.SetAttributeValue("schema", cty.StringVal(sname))
+			}
+			eb.SetAttributeRaw("values", stringListTokens(en.Values))
+		}
+
 		for _, v := range sc.Views {
 			root.AppendNewline()
 			vBlock := root.AppendNewBlock("view", []string{v.Name})
@@ -656,7 +671,7 @@ func unmarshalDialect(dialect string, src []byte, filename string) (*schema.Real
 					cols[sub.Labels[0]] = cty.StringVal(tname + "." + sub.Labels[0])
 				}
 			}
-		case "view", "trigger":
+		case "enum", "view", "trigger":
 			if len(blk.Labels) != 1 {
 				return nil, fmt.Errorf("hclschema: %s block requires 1 label in %s", blk.Type, filename)
 			}
@@ -835,6 +850,41 @@ func unmarshalDialect(dialect string, src []byte, filename string) (*schema.Real
 	}
 	for _, blk := range body.Blocks {
 		switch blk.Type {
+		case "enum":
+			ename := blk.Labels[0]
+			en := &schema.EnumType{Name: ename, Schema: defaultSchema}
+			if len(blk.Body.Blocks) > 0 {
+				return nil, fmt.Errorf("hclschema: enum %q does not support nested blocks", ename)
+			}
+			for k, attr := range blk.Body.Attributes {
+				val, d := attr.Expr.Value(getTopCtx())
+				if d.HasErrors() {
+					return nil, fmt.Errorf("hclschema: enum %q attr %q: %s", ename, k, d.Error())
+				}
+				switch k {
+				case "schema":
+					s, err := expectHCLString(val)
+					if err != nil {
+						return nil, fmt.Errorf("hclschema: enum %q attr %q: %w", ename, k, err)
+					}
+					en.Schema = s
+				case "values":
+					vals, err := parseHCLStringList(val)
+					if err != nil {
+						return nil, fmt.Errorf("hclschema: enum %q values: %w", ename, err)
+					}
+					en.Values = vals
+				default:
+					return nil, fmt.Errorf("hclschema: unknown enum attribute %q in %q", k, ename)
+				}
+			}
+			sc, ok := schemasByName[en.Schema]
+			if !ok {
+				sc = &schema.Schema{Name: en.Schema}
+				schemasByName[en.Schema] = sc
+				schemaOrder = append(schemaOrder, en.Schema)
+			}
+			sc.Enums = append(sc.Enums, en)
 		case "view":
 			vname := blk.Labels[0]
 			v := &schema.View{Name: vname, Schema: defaultSchema}

@@ -673,17 +673,21 @@ func TestG9_LIB04_RemoteLeaseLockTTLAndContention(t *testing.T) {
 		t.Fatalf("expected error on negative lock timeout")
 	}
 
-	unlock1, err := s1.Locker().Acquire(ctx, "mig", 0)
+	ctx1, cancel1 := context.WithCancel(ctx)
+	defer cancel1()
+	unlock1, err := s1.Locker().Acquire(ctx1, "mig", 0)
 	if err != nil {
 		t.Fatalf("s1 acquire: %v", err)
 	}
 
-	// While lease is active, s2 immediate acquire (timeout=0) must fail.
+	// While lease is active, heartbeat renews it past the initial 150ms TTL so s2 cannot steal it.
+	time.Sleep(220 * time.Millisecond)
 	if _, err := s2.Locker().Acquire(ctx, "mig", 0); err == nil {
-		t.Fatalf("expected s2 immediate acquire to fail while s1 holds active lease")
+		t.Fatalf("expected s2 immediate acquire to fail while s1 heartbeat keeps lease alive")
 	}
 
-	// Wait for lease TTL to expire, then s2 should take over cleanly.
+	// Simulate s1 crashing/aborting (stops heartbeat without calling unlock), then wait for TTL to expire.
+	cancel1()
 	time.Sleep(220 * time.Millisecond)
 	unlock2, err := s2.Locker().Acquire(ctx, "mig", 0)
 	if err != nil {

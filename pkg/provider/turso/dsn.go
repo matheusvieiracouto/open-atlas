@@ -107,6 +107,9 @@ func ParseDSN(raw string) (DSN, error) {
 		Transport: libsql.TransportHTTP,
 	}
 	if useInsecure {
+		if !libsql.IsLoopbackHost(u.Host) && !libsql.AllowInsecureHTTP() {
+			return DSN{}, fmt.Errorf("turso: insecure plaintext HTTP/WS is forbidden for non-loopback host %q (set %s=1 to override)", u.Host, libsql.EnvAllowInsecureHTTP)
+		}
 		out.HTTPBase = "http://" + u.Host + basePath
 		out.WSURL = "ws://" + u.Host + basePath
 	} else {
@@ -161,7 +164,7 @@ func (d DSN) ToLibSQLDSN() libsql.DSN {
 // ResolveToken resolves the Turso auth token from environment variables or a 0600 regular file
 // (reusing libsql.ReadTokenFile with O_NOFOLLOW + O_NONBLOCK) and registers it in redactor (TRS-05).
 func ResolveToken(redactor *secret.Redactor) (string, error) {
-	for _, envKey := range []string{EnvAuthTokenPrimary, EnvAuthTokenTurso, EnvAPIToken} {
+	for _, envKey := range []string{EnvAuthTokenPrimary, EnvAuthTokenTurso, EnvAPIToken, libsql.EnvAuthTokenPrimary, libsql.EnvAuthTokenLibSQL} {
 		if val, ok := os.LookupEnv(envKey); ok && strings.TrimSpace(val) != "" {
 			tok := strings.TrimSpace(val)
 			if redactor != nil {
@@ -170,7 +173,7 @@ func ResolveToken(redactor *secret.Redactor) (string, error) {
 			return tok, nil
 		}
 	}
-	for _, fileEnv := range []string{EnvAuthTokenFile, EnvAuthTokenFileAlt} {
+	for _, fileEnv := range []string{EnvAuthTokenFile, EnvAuthTokenFileAlt, libsql.EnvAuthTokenFile, libsql.EnvAuthTokenFileAlt} {
 		if p, ok := os.LookupEnv(fileEnv); ok && strings.TrimSpace(p) != "" {
 			return libsql.ReadTokenFile(strings.TrimSpace(p), redactor)
 		}

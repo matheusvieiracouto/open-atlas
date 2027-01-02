@@ -33,6 +33,13 @@ func isIdentOrWord(t sqlcheck.Token) bool {
 	return t.Kind == sqlcheck.TokWord || t.Kind == sqlcheck.TokIdent
 }
 
+func unquoteSQLiteTableName(t sqlcheck.Token) string {
+	if t.Kind == sqlcheck.TokString && len(t.Val) >= 2 && t.Val[0] == '\'' && t.Val[len(t.Val)-1] == '\'' {
+		return strings.ReplaceAll(t.Val[1:len(t.Val)-1], "''", "'")
+	}
+	return t.Val
+}
+
 // matchParenToken returns the index of the closing ')' matching toks[openIdx] == '('.
 func matchParenToken(toks []sqlcheck.Token, openIdx int) (int, error) {
 	if openIdx >= len(toks) || toks[openIdx].Kind != sqlcheck.TokPunct || toks[openIdx].Val != "(" {
@@ -311,14 +318,14 @@ func parseSQLiteCreateTable(origSQL string, schemaName string, withoutRowID, str
 	if pos+2 < len(toks) && tokUpper(toks[pos]) == "IF" && tokUpper(toks[pos+1]) == "NOT" && tokUpper(toks[pos+2]) == "EXISTS" {
 		pos += 3
 	}
-	if pos >= len(toks) || !isIdentOrWord(toks[pos]) {
+	if pos >= len(toks) || (!isIdentOrWord(toks[pos]) && toks[pos].Kind != sqlcheck.TokString) {
 		return nil, fmt.Errorf("expected table name")
 	}
-	tblName := toks[pos].Val
+	tblName := unquoteSQLiteTableName(toks[pos])
 	pos++
 	// Optional schema.table
-	if pos+1 < len(toks) && toks[pos].Kind == sqlcheck.TokPunct && toks[pos].Val == "." && isIdentOrWord(toks[pos+1]) {
-		tblName = toks[pos+1].Val
+	if pos+1 < len(toks) && toks[pos].Kind == sqlcheck.TokPunct && toks[pos].Val == "." && (isIdentOrWord(toks[pos+1]) || toks[pos+1].Kind == sqlcheck.TokString) {
+		tblName = unquoteSQLiteTableName(toks[pos+1])
 		pos += 2
 	}
 	if pos >= len(toks) || toks[pos].Kind != sqlcheck.TokPunct || toks[pos].Val != "(" {

@@ -2175,13 +2175,15 @@ func (s *session) RecordStepAppliedTx(ctx context.Context, tx provider.TxHandle,
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
 		ON CONFLICT(version) DO UPDATE SET
 			applied = excluded.applied,
+			total = excluded.total,
+			hash = CASE WHEN excluded.hash != '' THEN excluded.hash ELSE atlas_schema_revisions.hash END,
 			execution_time = atlas_schema_revisions.execution_time + excluded.execution_time,
 			partial_hashes = CASE
-				WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL
+				WHEN excluded.applied >= excluded.total THEN NULL
 				WHEN ? != '' THEN json_insert(CASE WHEN atlas_schema_revisions.partial_hashes IS NOT NULL AND json_valid(atlas_schema_revisions.partial_hashes) AND json_type(atlas_schema_revisions.partial_hashes) = 'array' THEN atlas_schema_revisions.partial_hashes ELSE '[]' END, '$[#]', ?)
 				ELSE atlas_schema_revisions.partial_hashes
 			END,
-			error = CASE WHEN excluded.applied >= atlas_schema_revisions.total THEN NULL ELSE 'stratum:in_progress' END,
+			error = CASE WHEN excluded.applied >= excluded.total THEN NULL ELSE 'stratum:in_progress' END,
 			error_stmt = NULL`,
 		rev.Version, rev.Description, rev.Type, rev.Applied, rev.Total,
 		rev.ExecutedAt.UTC().Format(time.RFC3339Nano), rev.ExecutionTimeNS, errVal, rev.Hash, phVal, rev.OperatorVersion,

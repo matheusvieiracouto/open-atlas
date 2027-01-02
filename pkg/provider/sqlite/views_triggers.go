@@ -312,13 +312,24 @@ func parseSQLiteCreateTrigger(schemaName, name, tblName, rawSQL string) (*schema
 	} else if tokIsWord(toks[i], "UPDATE") {
 		i++
 		if i < len(toks) && tokIsWord(toks[i], "OF") {
+			i++
+			var cols []string
 			for i < len(toks) && !tokIsWord(toks[i], "ON") {
+				if toks[i].Kind == sqlcheck.TokPunct && toks[i].Val == "," {
+					i++
+					continue
+				}
+				cols = append(cols, toks[i].Val)
 				i++
 			}
 			if i >= len(toks) {
 				return nil, fmt.Errorf("trigger %q: esperado ON após UPDATE OF", name)
 			}
-			eventName = strings.TrimSpace(rawSQL[eventStart:toks[i].Start])
+			if len(cols) > 0 {
+				eventName = "UPDATE OF " + strings.Join(cols, ", ")
+			} else {
+				eventName = strings.TrimSpace(rawSQL[eventStart:toks[i].Start])
+			}
 		} else {
 			eventName = "UPDATE"
 		}

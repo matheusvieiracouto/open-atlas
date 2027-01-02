@@ -1,0 +1,23 @@
+title: Stratum
+description: CLI 100% local em Go puro (CGO_ENABLED=0) para schema-as-code e migrações versionadas em SQLite, PostgreSQL, libSQL, Turso e Cloudflare D1.
+remote_theme: just-the-docs/just-the-docs
+plugins:
+  - jekyll-remote-theme
+
+color_scheme: dark
+search_enabled: true
+heading_anchors: true
+nav_sort: case_insensitive
+
+aux_links:
+  "GitHub":
+    - "https://github.com/"
+  "Matriz 155/155":
+    - "compat/REPORT.md"
+
+footer_content: "Stratum — Licença Apache 2.0 · 100% Local-First · Zero CGO"
+
+exclude:
+  - "*.yaml"
+  - "*.json"
+  - "gates/evidencias/"
